@@ -1,6 +1,5 @@
 package tokenizer
 
-import "core:fmt"
 import "core:log"
 import "core:strings"
 import "core:testing"
@@ -130,10 +129,6 @@ printf ( fmt , x1 , x2 , x3 , x4 , x5 , x6 , x7 , x8 , x9 ) {
 	got := strings.to_string(sb)
 
 	if got != want {
-		log.errorf(
-			"wrong tokenization\n==== GOT ====\n%s\n==== WANT ====\n%s\n===========\n",
-			got,
-			want,
-		)
+		log.errorf("wrong tokenization\n==== GOT ====\n%s\n==== WANT ====\n%s\n===========\n", got, want)
 	}
 }

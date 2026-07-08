@@ -1,14 +1,8 @@
 package tokenizer
 
-Token :: struct {
-	data:       TokenData,
-	using span: Span,
-}
+import "../span"
 
-Span :: struct {
-	start: int, // inclusive
-	end:   int, // exclusive
-}
+Token :: span.WithSpan(TokenData)
 
 TokenData :: union {
 	Keyword,
@@ -45,7 +39,7 @@ Punct :: enum {
 	DIV,
 	MOD,
 	ASSIGN,
-	TERNARY,
+	CONDITIONAL,
 	COLON,
 	PAREN_L,
 	PAREN_R,
@@ -58,36 +52,36 @@ Punct :: enum {
 }
 
 PUNCT_STRING := [Punct]string {
-	Punct.INVALID   = "<invalid>",
-	Punct.INC       = "++",
-	Punct.DEC       = "--",
-	Punct.NOT       = "!",
-	Punct.OR        = "|",
-	Punct.AND       = "&",
-	Punct.EQ        = "==",
-	Punct.NEQ       = "!=",
-	Punct.GT        = ">",
-	Punct.LT        = "<",
-	Punct.GE        = ">=",
-	Punct.LE        = "<=",
-	Punct.SHIFT_L   = "<<",
-	Punct.SHIFT_R   = ">>",
-	Punct.SUB       = "-",
-	Punct.ADD       = "+",
-	Punct.MUL       = "*",
-	Punct.DIV       = "/",
-	Punct.MOD       = "%",
-	Punct.ASSIGN    = "=",
-	Punct.TERNARY   = "?",
-	Punct.COLON     = ":",
-	Punct.PAREN_L   = "(",
-	Punct.PAREN_R   = ")",
-	Punct.BRACKET_L = "[",
-	Punct.BRACKET_R = "]",
-	Punct.CURLY_L   = "{",
-	Punct.CURLY_R   = "}",
-	Punct.SEMI      = ";",
-	Punct.COMMA     = ",",
+	Punct.INVALID     = "<invalid>",
+	Punct.INC         = "++",
+	Punct.DEC         = "--",
+	Punct.NOT         = "!",
+	Punct.OR          = "|",
+	Punct.AND         = "&",
+	Punct.EQ          = "==",
+	Punct.NEQ         = "!=",
+	Punct.GT          = ">",
+	Punct.LT          = "<",
+	Punct.GE          = ">=",
+	Punct.LE          = "<=",
+	Punct.SHIFT_L     = "<<",
+	Punct.SHIFT_R     = ">>",
+	Punct.SUB         = "-",
+	Punct.ADD         = "+",
+	Punct.MUL         = "*",
+	Punct.DIV         = "/",
+	Punct.MOD         = "%",
+	Punct.ASSIGN      = "=",
+	Punct.CONDITIONAL = "?",
+	Punct.COLON       = ":",
+	Punct.PAREN_L     = "(",
+	Punct.PAREN_R     = ")",
+	Punct.BRACKET_L   = "[",
+	Punct.BRACKET_R   = "]",
+	Punct.CURLY_L     = "{",
+	Punct.CURLY_R     = "}",
+	Punct.SEMI        = ";",
+	Punct.COMMA       = ",",
 }
 
 Keyword :: enum {
@@ -116,14 +110,11 @@ KEYWORD_STRING := [Keyword]string {
 	Keyword.AUTO    = "auto",
 }
 
-
 destroy_tokens :: proc(buf: []Token) {
 	for t in buf {
 		switch v in t.data {
-		case Ident:
-			delete(string(v))
-		case StringLit:
-			delete(([]u64)(v))
+		case Ident: delete(string(v))
+		case StringLit: delete(([]u64)(v))
 		case Keyword:
 		case Punct:
 		case IntLit:

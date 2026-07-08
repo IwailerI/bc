@@ -1,0 +1,10 @@
+{
+  "character_width": 120,
+  "newline_limit": 1,
+  "tabs_width": 4,
+  "convert_do": true,
+  "inline_single_stmt_case": true,
+  "space_single_line_blocks": true,
+  "align_struct_fields": true,
+  "align_struct_values": true
+}
