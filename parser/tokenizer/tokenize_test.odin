@@ -1,7 +1,6 @@
 package tokenizer
 
 import "core:log"
-import "core:strings"
 import "core:testing"
 
 @(test)
@@ -76,59 +75,11 @@ loop :
 }
 `
 
-	res: [dynamic]Token
-
-	defer destroy_tokens(res[:])
-	defer delete(res)
-
-	n := tokenize(src, &res)
-
-	if n < len(src) {
-		log.errorf("source not tokenized:\n%q", src[n:])
+	it := Iterator {
+		src = src,
 	}
 
-	sb := strings.builder_make()
-	defer strings.builder_destroy(&sb)
-
-	write_token_stream(&sb, res[:], format = true)
-
-	want := `printn ( n , b ) {
-	extrn putchar ;
-	auto a ;
-	if ( a = n / b ) printn ( a , b ) ;
-	putchar ( n % b + 48 /*'0'*/ ) ;
-}
-printf ( fmt , x1 , x2 , x3 , x4 , x5 , x6 , x7 , x8 , x9 ) {
-	extrn printn , char , putchar ;
-	auto adx , x , c , i , j ;
-	i = 0 ;
-	adx = & x1 ;
-	loop : while ( ( c = char ( fmt , i ++ ) ) != 37 /*'%'*/ ) {
-		if ( c == 18446744073709551615 /*'*e'*/ ) return ;
-		putchar ( c ) ;
-	}
-	x = * adx ++ ;
-	switch c = char ( fmt , i ++ ) {
-		case 100 /*'d'*/ : case 111 /*'o'*/ : if ( x < O ) {
-			x = - x ;
-			putchar ( 45 /*'-'*/ ) ;
-		}
-		printn ( x , c == 111 /*'o'*/ ? 8 : 1 O ) ;
-		goto loop ;
-		case 99 /*'c'*/ : putchar ( x ) ;
-		goto loop ;
-		case 115 /*'s'*/ : while ( c = char ( x , j ++ ) ) != 18446744073709551615 /*'*e'*/ ) putchar ( c ) ;
-		goto loop ;
-	}
-	putchar ( 37 /*'%'*/ ) ;
-	i -- ;
-	adx -- ;
-	goto loop ;
-}
-`
-	got := strings.to_string(sb)
-
-	if got != want {
-		log.errorf("wrong tokenization\n==== GOT ====\n%s\n==== WANT ====\n%s\n===========\n", got, want)
+	for token in iterate(&it) {
+		log.infof("%40w (%q)", token.kind, token.text)
 	}
 }

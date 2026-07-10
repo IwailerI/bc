@@ -3,198 +3,190 @@ package parser
 import "ast"
 import "core:fmt"
 import "core:strings"
-import "span"
 import "tokenizer"
 
 ParseError :: struct {
-	span:    span.Span,
+	span:    tokenizer.Span,
 	message: string,
 }
 
-parse :: proc(dst: ^[dynamic]ast.Definition, errors: ^[dynamic]ParseError, tokens: []tokenizer.Token) {  }
+parse :: proc(dst: ^[dynamic]^ast.Def, errors: ^[dynamic]ParseError, tokens: []tokenizer.Token) {  }
 
 @(private)
 ParserState :: struct {
-	src:    []tokenizer.Token,
-	dst:    ^[dynamic]ast.Definition,
+	it:     rawptr,
+	next:   proc(it: rawptr) -> (tokenizer.Token, bool),
+	cached: tokenizer.Token,
 	errors: ^[dynamic]ParseError,
 }
 
-@(private)
-take_token :: proc(s: ^ParserState, noun := "token") -> (tokenizer.Token, bool) {
-	if len(s.src) == 0 {
-		append(s.errors, ParseError{span = span.EOF, message = fmt.aprintf("expected %s, found EOF", noun)})
-		return {}, false
+peek_token :: proc(s: ^ParserState) -> (token: tokenizer.Token, ok: bool) {
+	if s.cached.kind != .INVALID {
+		return s.cached, true
 	}
+	s.cached = s.next(s.it) or_return
+	return s.cached, true
+}
 
-	res := s.src[0]
-	s.src = s.src[1:]
-
-	return res, true
+discard_token :: proc(s: ^ParserState) {
+	_, ok := peek_token(s)
+	ensure(ok, "discard_token() with no tokens left")
+	s.cached = {}
 }
 
 @(private)
-take_ident :: proc(s: ^ParserState) -> (span.WithSpan(tokenizer.Ident), bool) {
-	if len(s.src) == 0 {
-		append(s.errors, ParseError{span = span.EOF, message = strings.clone("expected name, found EOF")})
-		return {}, false
-	}
-
-	name, ok := s.src[0].data.(tokenizer.Ident)
+take_token :: proc(
+	s: ^ParserState,
+	want := tokenizer.Kind.INVALID,
+	eof_error := "unexpected EOF",
+) -> (
+	tokenizer.Token,
+	bool,
+) {
+	t, ok := peek_token(s)
 	if !ok {
-		sb := strings.builder_make()
-		strings.write_string(&sb, "expected name, found ")
-		tokenizer.write_token_string(&sb, s.src[0].data)
-		append(s.errors, ParseError{span = s.src[0].span, message = strings.to_string(sb)})
-		return {}, false
-	}
-	span := s.src[0].span
-	s.src = s.src[1:]
-
-	return {data = name, span = span}, true
-}
-
-@(private)
-take_punct :: proc(s: ^ParserState, p: tokenizer.Punct = nil) -> (span.WithSpan(tokenizer.Punct), bool) {
-	want := "punctuation"
-	if p != nil {
-		want = tokenizer.PUNCT_STRING[p]
-	}
-
-	if len(s.src) == 0 {
-		append(s.errors, ParseError{span = span.EOF, message = fmt.aprintf("expected %s, found EOF", want)})
+		append(s.errors, ParseError{span = tokenizer.EOF, message = strings.clone(eof_error)})
 		return {}, false
 	}
 
-	punct, ok := s.src[0].data.(tokenizer.Punct)
-	if !ok || (p != nil && punct != p) {
-		sb := strings.builder_make()
-		fmt.sbprintf(&sb, "expected %s, found ", want)
-		tokenizer.write_token_string(&sb, s.src[0].data)
-		append(s.errors, ParseError{span = s.src[0].span, message = strings.to_string(sb)})
-		return {}, false
-	}
-
-	span := s.src[0].span
-	s.src = s.src[1:]
-
-	return {span = span, data = punct}, true
-}
-
-@(private)
-take_keyword :: proc(s: ^ParserState, k: tokenizer.Keyword = nil) -> (span.WithSpan(tokenizer.Keyword), bool) {
-	want := "keyword"
-	if k != nil {
-		want = tokenizer.KEYWORD_STRING[k]
-	}
-
-	if len(s.src) == 0 {
-		append(s.errors, ParseError{span = span.EOF, message = fmt.aprintf("expected %s, found EOF", want)})
-		return {}, false
-	}
-
-	keyword, ok := s.src[0].data.(tokenizer.Keyword)
-	if !ok || (k != nil && keyword != k) {
-		sb := strings.builder_make()
-		fmt.sbprintf(&sb, "expected %s, found ", want)
-		tokenizer.write_token_string(&sb, s.src[0].data)
-		append(s.errors, ParseError{span = s.src[0].span, message = strings.to_string(sb)})
-		return {}, false
-	}
-
-	span := s.src[0].span
-	s.src = s.src[1:]
-
-	return {span = span, data = keyword}, true
-}
-
-@(private)
-peek_token :: proc(s: ^ParserState) -> (tokenizer.Token, bool) {
-	if len(s.src) == 0 {
-		return {}, false
-	}
-	return s.src[0], true
-}
-
-@(private)
-is_punct :: proc(td: tokenizer.TokenData, punct: tokenizer.Punct) -> bool {
-	#partial switch v in td {
-	case tokenizer.Punct: return v == punct
-	case: return false
-	}
-}
-
-@(private)
-parse_def :: proc(s: ^ParserState) -> (success: bool) {
-	name := take_ident(s) or_return
-
-	#partial switch n := peek_token(s) or_else {}; n.data.(tokenizer.Punct) or_else tokenizer.Punct.INVALID {
-	case .SEMI:
-		// name ;
-		semi, _ := take_token(s)
+	if want != .INVALID && t.kind != want {
 		append(
-			s.dst,
-			ast.Definition {
-				span = span.combine(semi.span, name.span),
-				data = ast.VarDef{name = {span = name.span, data = strings.clone(name.data)}},
+			s.errors,
+			ParseError {
+				span = t.span,
+				message = fmt.aprintf("expected %s, found %s", tokenizer.KIND_NOUN[want], tokenizer.KIND_NOUN[t.kind]),
 			},
 		)
+		return {}, false
+	}
 
-		return true
-	case .BRACKET_L:
-		// name [ constant? ] (ival (,ival)*)? ;
-		take_punct(s, tokenizer.Punct.BRACKET_L) or_return
+	discard_token(s)
+	return t, true
+}
 
-		vec_len: span.WithSpan(u64)
+@(private)
+parse_name :: proc(s: ^ParserState) -> (expr: ^ast.NameExpr, ok: bool) {
+	valid_ident :: proc(s: string) -> bool {
+		if s == "" { return false }
+		switch s[0] {
+		case 'a' ..= 'z', 'A' ..= 'Z', '_':
+		case: return false
+		}
 
-		// TODO: handle overflown int token
-		if l, hasLen := (peek_token(s) or_else {}).data.(tokenizer.IntLit); hasLen {
-			t, _ := take_token(s)
-
-			vec_len = {
-				span = t.span,
-				data = u64(l),
+		for i in 1 ..< len(s) {
+			switch s[i] {
+			case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_':
+			case: return false
 			}
 		}
 
-		take_punct(s, tokenizer.Punct.BRACKET_R) or_return
-
-		def := parse_var_def(s, name, vec_len) or_return
-		append(s.dst, def)
 		return true
+	}
+
+	t := take_token(s, .IDENT) or_return
+	if !valid_ident(t.text) {
+		append(s.errors, ParseError{span = t.span, message = strings.clone("invalid identifier")})
+		return nil, false
+	}
+
+	return ast.make_name_expr(t.text, t.span), true
+}
+
+@(private)
+parse_int :: proc(s: ^ParserState) -> (expr: ^ast.IntExpr, ok: bool) {
+	t := take_token(s, .INT_LIT) or_return
+
+	if len(t.text) == 0 {
+		append(s.errors, ParseError{span = t.span, message = strings.clone("empty integer literal")})
+		return nil, false
+	}
+
+	res: u128 = 0
+	base: u128 = 8 if t.text[0] == '0' else 10
+
+	for i in 0 ..< len(t.text) {
+		if t.text[i] < '0' || t.text[i] > '9' {
+			append(
+				s.errors,
+				ParseError {
+					span = {t.span.start + i, t.span.start + i + 1},
+					message = strings.clone("bad int literal character"),
+				},
+			)
+			return nil, false
+		}
+
+		res = res * base + u128(t.text[i] - '0')
+	}
+
+	MAX_U64 :: u128(~u64(0))
+	if res > MAX_U64 {
+		append(
+			s.errors,
+			ParseError{span = t.span, message = strings.clone("integer constant overflows 64 bit unsinged integer")},
+		)
+		// Non fatal
+		res = 0
+	}
+
+	return ast.make(u64(res), t.span), true
+}
+
+@(private)
+parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
+	name := parse_name(s) or_return
+
+	#partial switch token := peek_token(s) or_else {}; token.kind {
+	case .SEMI:
+		// name ;
+		discard_token(s) // ;
+		def := new(ast.VarDef)
+		def.concrete_def = def
+		def.concrete_node = def
+		def.name = name
+		def.span = tokenizer.span_combine(name.span, token.span)
+		return def, true
+
+	case .BRACKET_L:
+		// name [ constant? ] (ival (,ival)*)? ;
+		discard_token(s) // [
+
+		vec_len: ^ast.IntExpr = nil
+		if t, ok := peek_token(s); ok && t.kind != .BRACKET_R {
+			vec_len = parse_int(s) or_return
+		}
+		take_token(s, .BRACKET_R) or_return
+
+		def := parse_var_def_tail(s, name, vec_len) or_return
+		return def, true
+
 	case .PAREN_L:
 		// name ( args ) stmt
 
-		Arg :: span.WithSpan(ast.Name)
-
-		args: [dynamic]Arg
+		args: [dynamic]^ast.NameExpr
 		defer if !success {
-			for s in args {
-				delete(s.data)
+			for name in args {
+				ast.destroy(name)
 			}
 			delete(args)
 		}
 
 		next := peek_token(s) or_return
-		if !is_punct(next.data, .BRACKET_R) {
+		if next.kind != .PAREN_R {
 			// read args ident (, ident)*
+			append(&args, parse_name(s) or_return)
 
-			first := take_ident(s) or_return
-			append(&args, Arg{span = first.span, data = strings.clone(first.data)})
-
-			for is_punct((peek_token(s) or_else {}).data, .COMMA) {
-				take_token(s)
-				name := take_ident(s) or_return
-				name.data = strings.clone(name.data)
-				append(&args, name)
+			for (peek_token(s) or_else {}).kind == .COMMA {
+				discard_token(s) // ,
+				append(&args, parse_name(s) or_return)
 			}
 		}
 
-		take_punct(s, .PAREN_R) or_return
+		take_token(s, .PAREN_R) or_return
 		stmt := parse_stmt(s) or_return
 
-		def := ast.FunctionDef {
-			name = {span = name.span, data = strings.clone(name.data)},
+		def := ast.FuncDef {
+			name = {FuncDef = name.span, FuncDef = strings.clone(name.data)},
 			body = new_clone(stmt),
 			args = args[:],
 		}
@@ -204,18 +196,18 @@ parse_def :: proc(s: ^ParserState) -> (success: bool) {
 		return true
 	case:
 		// name (ival (,ival)*)? ;
-		def := parse_var_def(s, name, {}) or_return
+		def := parse_var_def_tail(s, name, {}) or_return
 		append(s.dst, def)
 		return true
 	}
 }
 
-parse_var_def :: proc(
+parse_var_def_tail :: proc(
 	s: ^ParserState,
-	name: span.WithSpan(tokenizer.Ident),
-	vec_len: span.WithSpan(u64),
+	name: ^ast.NameExpr,
+	vec_len: ^ast.IntExpr,
 ) -> (
-	res: ast.Definition,
+	res: ^ast.VarDef,
 	success: bool,
 ) {
 	if p, ok := (peek_token(s) or_else {}).data.(tokenizer.Punct); (ok && p == tokenizer.Punct.SEMI) {
@@ -343,7 +335,7 @@ parse_if :: proc(s: ^ParserState) -> (result: span.WithSpan(ast.If), success: bo
 		// false_branch = false_ptr,
 	}
 
-	ASD: typeid = type_of(data.true_branch)
+	ASD: typeid = type_of(data.then_stmt)
 
 	return span.WithSpan(ast.If){span = span.combine(if_keyword.span, {}), data = data}, true
 }

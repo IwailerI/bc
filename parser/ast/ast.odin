@@ -1,45 +1,95 @@
 package ast
 
-import "../span"
+import "../tokenizer"
 
-Name :: string
+Node :: struct {
+	span:          tokenizer.Span,
+	concrete_node: AnyNode,
+}
 
-Expression :: union {
-	NameExpr,
-	IntLit,
-	OverflownInt,
-	StringLit,
-	Parens,
-	FunctionCall,
-	Conditional,
-	BinOpExpr,
-	UnaryOpExpr,
+AnyNode :: union {
+	^VarDef,
+	^FuncDef,
+	^BadExpr,
+	^NameExpr,
+	^IntExpr,
+	^StringExpr,
+	^ParensExpr,
+	^CallExpr,
+	^ConditionalExpr,
+	^BinOpExpr,
+	^UnaryOpExpr,
+	^CompoundStmt,
+	^IfStmt,
+	^SwitchStmt,
+	^GotoStmt,
+	^ReturnStmt,
+	^ImplicitStmt,
+	^LabelStmt,
+	^AutoDeclStmt,
+	^ExternDeclStmt,
+	^Case,
+}
+
+Expr :: struct {
+	using node:    Node,
+	concrete_expr: AnyExpr,
+}
+
+AnyExpr :: union {
+	^BadExpr,
+	^NameExpr,
+	^IntExpr,
+	^StringExpr,
+	^ParensExpr,
+	^CallExpr,
+	^ConditionalExpr,
+	^BinOpExpr,
+	^UnaryOpExpr,
+}
+
+BadExpr :: struct {
+	using expr: Expr,
 }
 
 NameExpr :: struct {
-	using span: span.Span,
-	name:       Name,
-}
-IntLit :: distinct u64
-OverflownInt :: struct {}
-StringLit :: distinct []u64
-Parens :: distinct ^Expression
-
-FunctionCall :: struct {
-	f:    ^Expression,
-	args: []^Expression,
+	using expr: Expr,
+	name:       string,
 }
 
-Conditional :: struct {
-	cond:      ^Expression,
-	true_val:  ^Expression,
-	false_val: ^Expression,
+IntExpr :: struct {
+	using expr: Expr,
+	value:      u64,
+}
+
+StringExpr :: struct {
+	using expr: Expr,
+	data:       []u64,
+}
+
+ParensExpr :: struct {
+	using expr: Expr,
+	inner:      ^Expr,
+}
+
+CallExpr :: struct {
+	using expr: ^Expr,
+	f:          ^Expr,
+	args:       []^Expr,
+}
+
+ConditionalExpr :: struct {
+	using expr: ^Expr,
+	cond:       ^Expr,
+	then_val:   ^Expr,
+	else_val:   ^Expr,
 }
 
 BinOpExpr :: struct {
-	lhs: ^Expression,
-	rhs: ^Expression,
-	op:  BinOp,
+	using expr: ^Expr,
+	lhs:        ^Expr,
+	rhs:        ^Expr,
+	op:         BinOp,
 }
 
 BinOp :: enum {
@@ -63,8 +113,9 @@ BinOp :: enum {
 }
 
 UnaryOpExpr :: struct {
-	val: ^Expression,
-	op:  UnaryOp,
+	using expr: ^Expr,
+	val:        ^Expr,
+	op:         UnaryOp,
 }
 
 UnaryOp :: enum {
@@ -78,78 +129,114 @@ UnaryOp :: enum {
 	REF,
 }
 
-Statement :: span.WithSpan(StatementData)
-
-StatementData :: union {
-	Compound,
-	If,
-	Switch,
-	Goto,
-	Return,
-	ExprStatement,
-	Label,
-	[]AutoDecl,
-	[]ExternDecl,
+Stmt :: struct {
+	using node:    Node,
+	concrete_stmt: AnyStmt,
 }
 
-Compound :: distinct []^Statement
-
-If :: struct {
-	cond:         ^Expression,
-	true_branch:  ^Statement,
-	false_branch: ^Statement,
+AnyStmt :: union {
+	^CompoundStmt,
+	^IfStmt,
+	^SwitchStmt,
+	^GotoStmt,
+	^ReturnStmt,
+	^ImplicitStmt,
+	^LabelStmt,
+	^AutoDeclStmt,
+	^ExternDeclStmt,
 }
 
-While :: struct {
-	cond: ^Expression,
-	stmt: ^Statement,
+CompoundStmt :: struct {
+	using stmt: Stmt,
+	body:       []^Stmt,
 }
 
-Switch :: struct {
-	expr:  ^Expression,
-	cases: []SwitchCase,
+IfStmt :: struct {
+	using stmt: Stmt,
+	cond:       ^Expr,
+	then_stmt:  ^Stmt,
+	else_stmt:  ^Stmt, // may be nil
 }
 
-SwitchCase :: struct {
-	expr: ^Expression,
-	stmt: ^Statement,
+WhileStmt :: struct {
+	using stmt: Stmt,
+	cond:       ^Expr,
+	body:       ^Stmt,
 }
 
-Goto :: distinct Name
-Return :: distinct ^Expression
-ExprStatement :: distinct ^Expression
-Label :: distinct Name
+SwitchStmt :: struct {
+	using stmt: Stmt,
+	val:        ^Expr,
+	cases:      []^Case,
+}
+
+Case :: struct {
+	using node: Node,
+	val:        ^Expr,
+	body:       ^Stmt,
+}
+
+GotoStmt :: struct {
+	using stmt: Stmt,
+	label:      string,
+}
+
+ReturnStmt :: struct {
+	using stmt: Stmt,
+	val:        ^Expr,
+}
+
+ImplicitStmt :: struct {
+	using stmt: Stmt,
+	val:        ^Expr,
+}
+
+LabelStmt :: struct {
+	using stmt: Stmt,
+	label:      string,
+}
+
+AutoDeclStmt :: struct {
+	using stmt: Stmt,
+	decls:      []^AutoDecl,
+}
 
 AutoDecl :: struct {
-	name: span.WithSpan(Name),
-	size: Maybe(span.WithSpan(u64)),
+	using node: Node,
+	name:       ^NameExpr,
+	size:       ^IntExpr, // may be nil
 }
 
-ExternDecl :: distinct Name
-
-DeclType :: enum {
-	AUTO,
-	EXTERN,
+ExternDeclStmt :: struct {
+	using stmt: Stmt,
+	decls:      []^NameExpr,
 }
 
 IVal :: union {
-	u64,
-	Name,
+	^IntExpr,
+	^NameExpr,
 }
 
-Definition :: span.WithSpan(union {
-		VarDef,
-		FunctionDef,
-	})
+Def :: struct {
+	using node:   Node,
+	concrete_def: AnyDef,
+}
+
+AnyDef :: union {
+	^VarDef,
+	^FuncDef,
+}
 
 VarDef :: struct {
-	name: span.WithSpan(Name),
-	size: span.WithSpan(u64),
-	vals: []span.WithSpan(IVal),
+	using def: Def,
+	name:      ^NameExpr,
+	size:      ^IntExpr, // may be nil
+	vals:      []IVal,
 }
 
-FunctionDef :: struct {
-	name: span.WithSpan(Name),
-	args: []span.WithSpan(Name),
-	body: ^Statement,
+FuncDef :: struct {
+	using def: Def,
+	name:      ^NameExpr,
+	args:      []^NameExpr,
+	body:      ^Stmt,
 }

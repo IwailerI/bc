@@ -2,241 +2,143 @@
 
 package tokenizer
 
-import "core:strings"
-
 @(private)
-ONE_CHAR_MAP := [?]Punct {
-	'|'  = Punct.OR,
-	'&'  = Punct.AND,
-	'*'  = Punct.MUL,
-	'%'  = Punct.MOD,
-	'?'  = Punct.CONDITIONAL,
-	':'  = Punct.COLON,
-	'('  = Punct.PAREN_L,
-	')'  = Punct.PAREN_R,
-	'['  = Punct.BRACKET_L,
-	']'  = Punct.BRACKET_R,
-	'{'  = Punct.CURLY_L,
-	'}'  = Punct.CURLY_R,
-	';'  = Punct.SEMI,
-	','  = Punct.COMMA,
-	0xff = Punct.INVALID,
+CHAR_MAP1 := [256]Kind {
+	'|' = .OR,
+	'&' = .AND,
+	'*' = .MUL,
+	'%' = .MOD,
+	'?' = .CONDITIONAL,
+	':' = .COLON,
+	'(' = .PAREN_L,
+	')' = .PAREN_R,
+	'[' = .BRACKET_L,
+	']' = .BRACKET_R,
+	'{' = .CURLY_L,
+	'}' = .CURLY_R,
+	';' = .SEMI,
+	',' = .COMMA,
+	'!' = .NOT,
+	'>' = .GT,
+	'<' = .LT,
+	'-' = .SUB,
+	'+' = .ADD,
+	'/' = .DIV,
+	'=' = .ASSIGN,
 }
 
 @(private)
-CHAR_ESCAPE := [?]u64 {
-	'0'  = 0,
-	'e'  = ~u64(0), // -1
-	'('  = '{',
-	')'  = '}',
-	't'  = '\t',
-	'*'  = '*',
-	'\'' = '\'',
-	'"'  = '"',
-	'n'  = '\n',
-	0xff = 0,
+CHAR_MAP2 := map[[2]byte]Kind {
+	"++" = .INC,
+	"--" = .DEC,
+	"==" = .EQ,
+	"!=" = .NEQ,
+	">=" = .GE,
+	"<=" = .LE,
+	"<<" = .SHIFT_L,
+	">>" = .SHIFT_R,
 }
 
 @(private)
-get_escape :: proc(b: byte) -> (u64, bool) {
-	res := CHAR_ESCAPE[b]
-	return res, b == '0' || res != 0
+KEYWORD_MAP := map[string]Kind {
+	"if"     = .IF,
+	"else"   = .ELSE,
+	"while"  = .WHILE,
+	"switch" = .SWITCH,
+	"case"   = .CASE,
+	"goto"   = .GOTO,
+	"return" = .RETURN,
+	"extrn"  = .EXTRN,
+	"auto"   = .AUTO,
+}
+
+Iterator :: struct {
+	src:    string,
+	offset: int,
 }
 
 @(private)
-KEYWORD_MAP := map[string]Keyword {
-	"if"     = Keyword.IF,
-	"else"   = Keyword.ELSE,
-	"while"  = Keyword.WHILE,
-	"switch" = Keyword.SWITCH,
-	"case"   = Keyword.CASE,
-	"goto"   = Keyword.GOTO,
-	"return" = Keyword.RETURN,
-	"extrn"  = Keyword.EXTRN,
-	"auto"   = Keyword.AUTO,
+take_token :: proc(it: ^Iterator, kind: Kind, size: int) -> Token {
+	token := Token {
+		kind = kind,
+		span = {it.offset, it.offset + size},
+		text = it.src[:size],
+	}
+	it.src = it.src[size:]
+	it.offset += size
+	return token
 }
 
-// tokenize tokenizes src, appending resulting tokens to dst.
-// If invalid token is encountered, tokenisation is stopped.
-// Returns number of bytes successfully tokenized.
-// Caller is responsible for all strings allocated inside tokens.
-tokenize :: proc(src: string, dst: ^[dynamic]Token) -> (n: int) {
-	src := src
-	starting_size := len(src)
+iterate :: proc(it: ^Iterator) -> (token: Token, ok: bool) {
+	// trim whitespace
+	for len(it.src) > 0 && is_whitespace(it.src[0]) {
+		take_token(it, .INVALID, 1)
+	}
 
-	loop: for len(src) > 0 {
-		if is_whitespace(src[0]) {
-			src = src[1:]
-			continue
-		}
-
-		idx := starting_size - len(src)
-
-		if x := ONE_CHAR_MAP[src[0]]; x != Punct.INVALID {
-			append(dst, Token{data = x, span = {idx, idx + 1}})
-			src = src[1:]
-			continue
-		}
-
-		eof := len(src) == 1
-
-		switch src[0] {
-		case '+': if !eof && src[1] == '+' {
-					append(dst, Token{data = Punct.INC, span = {idx, idx + 2}})
-					src = src[2:]
-				} else {
-					append(dst, Token{data = Punct.ADD, span = {idx, idx + 1}})
-					src = src[1:]
-				}
-		case '-': if !eof && src[1] == '-' {
-					append(dst, Token{data = Punct.DEC, span = {idx, idx + 2}})
-					src = src[2:]
-				} else {
-					append(dst, Token{data = Punct.SUB, span = {idx, idx + 1}})
-					src = src[1:]
-				}
-		case '!': if !eof && src[1] == '=' {
-					append(dst, Token{data = Punct.NEQ, span = {idx, idx + 2}})
-					src = src[2:]
-				} else {
-					append(dst, Token{data = Punct.NOT, span = {idx, idx + 1}})
-					src = src[1:]
-				}
-		case '=': if !eof && src[1] == '=' {
-					append(dst, Token{data = Punct.EQ, span = {idx, idx + 2}})
-					src = src[2:]
-				} else {
-					append(dst, Token{data = Punct.ASSIGN, span = {idx, idx + 1}})
-					src = src[1:]
-				}
-		case '>': switch {
-				case !eof && src[1] == '>':
-					append(dst, Token{data = Punct.SHIFT_R, span = {idx, idx + 2}})
-					src = src[2:]
-				case !eof && src[1] == '=':
-					append(dst, Token{data = Punct.GE, span = {idx, idx + 2}})
-					src = src[2:]
-				case:
-					append(dst, Token{data = Punct.GT, span = {idx, idx + 1}})
-					src = src[1:]
-				}
-		case '<': switch {
-				case !eof && src[1] == '<':
-					append(dst, Token{data = Punct.SHIFT_L, span = {idx, idx + 2}})
-					src = src[2:]
-				case !eof && src[1] == '=':
-					append(dst, Token{data = Punct.LE, span = {idx, idx + 2}})
-					src = src[2:]
-				case:
-					append(dst, Token{data = Punct.LT, span = {idx, idx + 1}})
-					src = src[1:]
-				}
-		case '/': if !eof && src[1] == '*' {
-					// comment
-					i := index_2char(src[2:], {'*', '/'})
-					if i == -1 {
-						// unterminated comment
-						break loop
-					}
-
-					src = src[i + 4:]
-				} else {
-					append(dst, Token{data = Punct.DIV, span = {idx, idx + 1}})
-					src = src[1:]
-				}
-		case '\'': // char literal
-				switch {
-				case len(src) >= 4 && src[1] == '*' && src[3] == '\'': if res, valid := get_escape(src[2]); valid {
-							append(dst, Token{data = IntLit(res), span = {idx, idx + 4}})
-							src = src[4:]
-						} else {
-							break loop
-						}
-
-				case len(src) >= 3 && src[1] != '*' && src[2] == '\'':
-					// fuck it, anything is valid, for example ''' or '<newline>'
-					append(dst, Token{data = IntLit(src[1]), span = {idx, idx + 3}})
-					src = src[3:]
-
-				case: break loop
-				}
-
-		case '"':
-			buf: [dynamic]u64
-
-			consumed := false
-			defer if !consumed { delete(buf) }
-
-			// string literal
-			for i := 1; i < len(src); i += 1 {
-				switch src[i] {
-				case '*':
-					if i == len(src) - 1 {
-						break loop
-					}
-					r, valid := get_escape(src[+1])
-					if !valid {
-						break loop
-					}
-					append(&buf, r)
-
-					i += 1 // skip 2 chars
-				case '"':
-					// string terminated
-					append(dst, Token{data = StringLit(buf[:]), span = {idx, idx + i + 1}})
-					consumed = true
-					src = src[i + 1:]
-					continue loop
-				case: append(&buf, u64(src[i]))
-				}
-			}
-
-			// unterminated string literal
-			break loop
-
-		case '0' ..= '9':
-			// number literal
-			end: int
-			for end = 1; end < len(src) && is_digit(src[end]); end += 1 {  }
-
-			res: u64 = 0
-			base: int = 8 if src[0] == '0' else 10
-
-			for i in 0 ..< end {
-				r := u128(res) * u128(base) + u128(src[i] - '0')
-				res = u64(r)
-
-				MAX_U64 := u128(~u64(0))
-				if r > MAX_U64 {
-					append(dst, Token{data = OverflownIntLit{}, span = {idx, idx + end}})
-					src = src[end:]
-					continue loop
-				}
-			}
-
-			append(dst, Token{data = IntLit(res), span = {idx, idx + end}})
-			src = src[end:]
-
-		case 'a' ..= 'z', 'A' ..= 'Z', '_':
-			end: int
-			for end = 1; end < len(src) && is_alpha(src[end]) || is_digit(src[end]); end += 1 {  }
-
-			if kw, ok := KEYWORD_MAP[src[:end]]; ok {
-				// keyword
-				append(dst, Token{data = kw, span = {idx, idx + end}})
-				src = src[end:]
+	if len(it.src) >= 2 {
+		if it.src[:2] == "/*" {
+			i := index_2char(it.src, "*/")
+			if i == -1 {
+				i = len(it.src)
 			} else {
-				// identifier
-				s := strings.clone(src[:end])
-				append(dst, Token{data = Ident(s), span = {idx, idx + end}})
-				src = src[end:]
+				i += len("*/")
 			}
 
-		case: break loop
+			return take_token(it, .COMMENT, i), true
+		}
+
+		arr := [2]u8{it.src[0], it.src[1]}
+		if k, ok := CHAR_MAP2[arr]; ok {
+			return take_token(it, k, 2), true
 		}
 	}
 
-	return starting_size - len(src)
+	if len(it.src) == 0 {
+		return {}, false
+	}
+
+	if k := CHAR_MAP1[it.src[0]]; k != .INVALID {
+		return take_token(it, k, 1), true
+	}
+
+	switch it.src[0] {
+	case '\'': // char literal
+			switch {
+			case len(it.src) >= 4 && it.src[1] == '*' && it.src[3] == '\'': return take_token(it, .CHAR_LIT, 4), true
+
+			// fuck it, anything is valid, for example ''' or '<newline>'
+			case len(it.src) >= 3 && it.src[1] != '*' && it.src[2] == '\'': return take_token(it, .CHAR_LIT, 3), true
+			}
+
+	case '"':
+		// string literal
+		end: int
+		for end = 1; end < len(it.src) && it.src[end] != '"'; end += 1 {
+			if it.src[end] == '*' {
+				end += 1 // skip 2 bytes
+			}
+		}
+
+		if end < len(it.src) && it.src[end] == '"' {
+			end += 1
+		}
+
+		return take_token(it, .STRING_LIT, end), true
+
+	case '0' ..= '9':
+		// number literal
+		size: int
+		for size = 1; size < len(it.src) && is_digit(it.src[size]); size += 1 {  }
+		return take_token(it, .INT_LIT, size), true
+
+	case 'a' ..= 'z', 'A' ..= 'Z', '_':
+		size: int
+		for size = 1; size < len(it.src) && is_alpha(it.src[size]) || is_digit(it.src[size]); size += 1 {  }
+		kind := KEYWORD_MAP[it.src[:size]] or_else .IDENT
+		return take_token(it, kind, size), true
+	}
+
+	return take_token(it, .INVALID, 1), true
 }
 
 @(private)
@@ -286,13 +188,4 @@ index_2char :: proc(haystack: string, needle: [2]u8) -> int {
 	}
 
 	return -1
-}
-
-@(private)
-int_append_digit :: proc(dst: ^u64, d: u8, base: int) -> bool {
-	res := u128(dst^) * u128(base) + u128(d)
-	dst^ = u64(res)
-
-	MAX_U64 := u128(~u64(0))
-	return res <= MAX_U64
 }
