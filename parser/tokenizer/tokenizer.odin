@@ -13,10 +13,10 @@ TokenData :: union {
 	StringLit,
 }
 
-Ident :: distinct string
-IntLit :: distinct u64
-OverflownIntLit :: distinct struct{}
-StringLit :: distinct []u64
+Ident :: string
+IntLit :: u64
+OverflownIntLit :: struct {}
+StringLit :: []u64
 
 Punct :: enum {
 	INVALID = 0,
@@ -52,36 +52,36 @@ Punct :: enum {
 }
 
 PUNCT_STRING := [Punct]string {
-	Punct.INVALID     = "<invalid>",
-	Punct.INC         = "++",
-	Punct.DEC         = "--",
-	Punct.NOT         = "!",
-	Punct.OR          = "|",
-	Punct.AND         = "&",
-	Punct.EQ          = "==",
-	Punct.NEQ         = "!=",
-	Punct.GT          = ">",
-	Punct.LT          = "<",
-	Punct.GE          = ">=",
-	Punct.LE          = "<=",
-	Punct.SHIFT_L     = "<<",
-	Punct.SHIFT_R     = ">>",
-	Punct.SUB         = "-",
-	Punct.ADD         = "+",
-	Punct.MUL         = "*",
-	Punct.DIV         = "/",
-	Punct.MOD         = "%",
-	Punct.ASSIGN      = "=",
-	Punct.CONDITIONAL = "?",
-	Punct.COLON       = ":",
-	Punct.PAREN_L     = "(",
-	Punct.PAREN_R     = ")",
-	Punct.BRACKET_L   = "[",
-	Punct.BRACKET_R   = "]",
-	Punct.CURLY_L     = "{",
-	Punct.CURLY_R     = "}",
-	Punct.SEMI        = ";",
-	Punct.COMMA       = ",",
+	.INVALID     = "<invalid>",
+	.INC         = "++",
+	.DEC         = "--",
+	.NOT         = "!",
+	.OR          = "|",
+	.AND         = "&",
+	.EQ          = "==",
+	.NEQ         = "!=",
+	.GT          = ">",
+	.LT          = "<",
+	.GE          = ">=",
+	.LE          = "<=",
+	.SHIFT_L     = "<<",
+	.SHIFT_R     = ">>",
+	.SUB         = "-",
+	.ADD         = "+",
+	.MUL         = "*",
+	.DIV         = "/",
+	.MOD         = "%",
+	.ASSIGN      = "=",
+	.CONDITIONAL = "?",
+	.COLON       = ":",
+	.PAREN_L     = "(",
+	.PAREN_R     = ")",
+	.BRACKET_L   = "[",
+	.BRACKET_R   = "]",
+	.CURLY_L     = "{",
+	.CURLY_R     = "}",
+	.SEMI        = ";",
+	.COMMA       = ",",
 }
 
 Keyword :: enum {
@@ -98,16 +98,16 @@ Keyword :: enum {
 }
 
 KEYWORD_STRING := [Keyword]string {
-	Keyword.INVALID = "<invalid>",
-	Keyword.IF      = "if",
-	Keyword.ELSE    = "else",
-	Keyword.WHILE   = "while",
-	Keyword.SWITCH  = "switch",
-	Keyword.CASE    = "case",
-	Keyword.GOTO    = "goto",
-	Keyword.RETURN  = "return",
-	Keyword.EXTRN   = "extrn",
-	Keyword.AUTO    = "auto",
+	.INVALID = "<invalid>",
+	.IF      = "if",
+	.ELSE    = "else",
+	.WHILE   = "while",
+	.SWITCH  = "switch",
+	.CASE    = "case",
+	.GOTO    = "goto",
+	.RETURN  = "return",
+	.EXTRN   = "extrn",
+	.AUTO    = "auto",
 }
 
 destroy_tokens :: proc(buf: []Token) {

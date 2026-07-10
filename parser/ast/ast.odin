@@ -2,19 +2,24 @@ package ast
 
 import "../span"
 
-Expression :: span.WithSpan(union {
-		Name,
-		IntLit,
-		OverflownInt,
-		StringLit,
-		Parens,
-		FunctionCall,
-		Conditional,
-		BinOpExpr,
-		UnaryOpExpr,
-	})
+Name :: string
 
-Name :: distinct string
+Expression :: union {
+	NameExpr,
+	IntLit,
+	OverflownInt,
+	StringLit,
+	Parens,
+	FunctionCall,
+	Conditional,
+	BinOpExpr,
+	UnaryOpExpr,
+}
+
+NameExpr :: struct {
+	using span: span.Span,
+	name:       Name,
+}
 IntLit :: distinct u64
 OverflownInt :: struct {}
 StringLit :: distinct []u64
@@ -73,24 +78,26 @@ UnaryOp :: enum {
 	REF,
 }
 
-Statement :: span.WithSpan(union {
-		Compound,
-		If,
-		Switch,
-		Goto,
-		Return,
-		ExprStatement,
-		Label,
-		[]AutoDecl,
-		[]ExternDecl,
-	})
+Statement :: span.WithSpan(StatementData)
+
+StatementData :: union {
+	Compound,
+	If,
+	Switch,
+	Goto,
+	Return,
+	ExprStatement,
+	Label,
+	[]AutoDecl,
+	[]ExternDecl,
+}
 
 Compound :: distinct []^Statement
 
 If :: struct {
 	cond:         ^Expression,
 	true_branch:  ^Statement,
-	false_branch: Maybe(^Statement),
+	false_branch: ^Statement,
 }
 
 While :: struct {
