@@ -37,6 +37,25 @@ CHAR_MAP2 := map[[2]byte]Kind {
 	"<=" = .LE,
 	"<<" = .SHIFT_L,
 	">>" = .SHIFT_R,
+	"=|" = .ASSIGN_OR,
+	"=&" = .ASSIGN_AND,
+	"=<" = .ASSIGN_LT,
+	"=>" = .ASSIGN_GT,
+	"=+" = .ASSIGN_ADD,
+	"=-" = .ASSIGN_SUB,
+	"=%" = .ASSIGN_MOD,
+	"=*" = .ASSIGN_MUL,
+	"=/" = .ASSIGN_DIV,
+}
+
+@(private)
+CHAR_MAP3 := map[[3]byte]Kind {
+	"===" = .ASSIGN_EQ,
+	"=!=" = .ASSIGN_NEQ,
+	"=<=" = .ASSIGN_LE,
+	"=>=" = .ASSIGN_GE,
+	"=<<" = .ASSIGN_SHIFT_L,
+	"=>>" = .ASSIGN_SHIFT_R,
 }
 
 @(private)
@@ -53,26 +72,21 @@ KEYWORD_MAP := map[string]Kind {
 }
 
 Iterator :: struct {
-	src:    string,
-	offset: int,
-}
-
-@(private)
-take_token :: proc(it: ^Iterator, kind: Kind, size: int) -> Token {
-	token := Token {
-		kind = kind,
-		span = {it.offset, it.offset + size},
-		text = it.src[:size],
-	}
-	it.src = it.src[size:]
-	it.offset += size
-	return token
+	src:    string, // will be re-sliced
+	offset: int, // only used for span reporting
 }
 
 iterate :: proc(it: ^Iterator) -> (token: Token, ok: bool) {
 	// trim whitespace
 	for len(it.src) > 0 && is_whitespace(it.src[0]) {
 		take_token(it, .INVALID, 1)
+	}
+
+	if len(it.src) >= 3 {
+		arr := [3]u8{it.src[0], it.src[1], it.src[2]}
+		if k, ok := CHAR_MAP3[arr]; ok {
+			return take_token(it, k, 3), true
+		}
 	}
 
 	if len(it.src) >= 2 {
@@ -139,6 +153,18 @@ iterate :: proc(it: ^Iterator) -> (token: Token, ok: bool) {
 	}
 
 	return take_token(it, .INVALID, 1), true
+}
+
+@(private)
+take_token :: proc(it: ^Iterator, kind: Kind, size: int) -> Token {
+	token := Token {
+		kind = kind,
+		span = {it.offset, it.offset + size},
+		text = it.src[:size],
+	}
+	it.src = it.src[size:]
+	it.offset += size
+	return token
 }
 
 @(private)

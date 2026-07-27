@@ -1,66 +1,51 @@
 package ast
 
-import "../tokenizer"
 import "base:intrinsics"
-import "core:strings"
 
-make_expr :: proc($T: typeid) -> ^T where intrinsics.type_is_subtype_of(T, Expr) {
-	res := new(T)
-	res.concrete_expr = res
-	res.concrete_node = res
-	return res
-
+init_expr :: proc(expr: ^$T) where intrinsics.type_is_subtype_of(T, Expr) {
+	expr.concrete_node = expr
+	expr.concrete_expr = expr
 }
 
-make_stmt :: proc($T: typeid) -> ^T where intrinsics.type_is_subtype_of(T, Stmt) {
-	res := new(T)
-	res.concrete_stmt = res
-	res.concrete_node = res
-	return res
+init_stmt :: proc(stmt: ^$T) where intrinsics.type_is_subtype_of(T, Stmt) {
+	stmt.concrete_node = stmt
+	stmt.concrete_stmt = stmt
 }
 
-make_def :: proc($T: typeid) -> ^T where intrinsics.type_is_subtype_of(T, Def) {
-	res := new(T)
-	res.concrete_def = res
-	res.concrete_node = res
-	return res
+init_def :: proc(def: ^$T) where intrinsics.type_is_subtype_of(T, Def) {
+	def.concrete_node = def
+	def.concrete_def = def
 }
 
-make_name_expr :: proc(name: string, span: tokenizer.Span) -> ^NameExpr {
-	res := make(NameExpr)
-	res.name = strings.clone(name)
-	res.span = span
-	return res
+init_node :: proc(node: ^$T) where intrinsics.type_is_subtype_of(T, Node),
+	!intrinsics.type_is_subtype_of(T, Stmt),
+	!intrinsics.type_is_subtype_of(T, Expr),
+	!intrinsics.type_is_subtype_of(T, Def) {
+	node.concrete_node = node
+	node.concrete_node = node
 }
 
-make_int_expr :: proc(value: u64, span: tokenizer.Span) -> ^IntExpr {
-	res := make(IntExpr)
-	res.value = value
-	res.span = span
-	return res
+init_ival :: proc(val: IVal) {
+	switch val in val {
+	case ^IntExpr: init(val)
+	case ^NameExpr: init(val)
+	}
 }
 
-make_func_def :: proc(name: ^NameExpr, args: []^NameExpr, body: ^Stmt) -> ^FuncDef {
-	res := make(FuncDef)
-	res.name = name
-	res.args = args
-	res.body = body
-	return res
-}
-
-make :: proc {
-	make_expr,
-	make_stmt,
-	make_def,
-	make_name_expr,
-	make_int_expr,
-	make_func_def,
+init :: proc {
+	init_def,
+	init_expr,
+	init_stmt,
+	init_ival,
+	init_node,
 }
 
 destroy_node :: proc(node: ^Node) {
 	if node == nil {
 		return
 	}
+
+	defer free(node)
 
 	switch v in node.concrete_node {
 	case ^NameExpr: delete(v.name)
@@ -103,10 +88,10 @@ destroy_node :: proc(node: ^Node) {
 		for c in v.cases {
 			destroy(c)
 		}
-	case ^GotoStmt: delete(v.label)
+	case ^GotoStmt: destroy(v.label)
 	case ^ReturnStmt: destroy(v.val)
 	case ^ImplicitStmt: destroy(v.val)
-	case ^LabelStmt: delete(v.label)
+	case ^LabelStmt: destroy(v.label)
 	case ^AutoDeclStmt: for d in v.decls {
 				destroy(d)
 			}
@@ -117,10 +102,16 @@ destroy_node :: proc(node: ^Node) {
 		destroy(v.val)
 		destroy(v.body)
 
-	case ^BadExpr, ^IntExpr:
-	}
+	case ^WhileStmt:
+		destroy(v.cond)
+		destroy(v.body)
 
-	free(node)
+	case ^AutoDecl:
+		destroy(v.name)
+		destroy(v.size)
+
+	case ^BadExpr, ^BadStmt, ^BadDef, ^IntExpr:
+	}
 }
 
 destroy_ival :: proc(ival: IVal) {

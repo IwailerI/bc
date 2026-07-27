@@ -8,6 +8,7 @@ Node :: struct {
 }
 
 AnyNode :: union {
+	^BadDef,
 	^VarDef,
 	^FuncDef,
 	^BadExpr,
@@ -19,8 +20,10 @@ AnyNode :: union {
 	^ConditionalExpr,
 	^BinOpExpr,
 	^UnaryOpExpr,
+	^BadStmt,
 	^CompoundStmt,
 	^IfStmt,
+	^WhileStmt,
 	^SwitchStmt,
 	^GotoStmt,
 	^ReturnStmt,
@@ -28,6 +31,7 @@ AnyNode :: union {
 	^LabelStmt,
 	^AutoDeclStmt,
 	^ExternDeclStmt,
+	^AutoDecl,
 	^Case,
 }
 
@@ -73,20 +77,20 @@ ParensExpr :: struct {
 }
 
 CallExpr :: struct {
-	using expr: ^Expr,
+	using expr: Expr,
 	f:          ^Expr,
 	args:       []^Expr,
 }
 
 ConditionalExpr :: struct {
-	using expr: ^Expr,
+	using expr: Expr,
 	cond:       ^Expr,
 	then_val:   ^Expr,
 	else_val:   ^Expr,
 }
 
 BinOpExpr :: struct {
-	using expr: ^Expr,
+	using expr: Expr,
 	lhs:        ^Expr,
 	rhs:        ^Expr,
 	op:         BinOp,
@@ -110,10 +114,25 @@ BinOp :: enum {
 	AND,
 	OR,
 	ASSIGN,
+	ASSIGN_MUL,
+	ASSIGN_DIV,
+	ASSIGN_MOD,
+	ASSIGN_ADD,
+	ASSIGN_SUB,
+	ASSIGN_SHIFT_L,
+	ASSIGN_SHIFT_R,
+	ASSIGN_LT,
+	ASSIGN_LE,
+	ASSIGN_GT,
+	ASSIGN_GE,
+	ASSIGN_EQ,
+	ASSIGN_NEQ,
+	ASSIGN_AND,
+	ASSIGN_OR,
 }
 
 UnaryOpExpr :: struct {
-	using expr: ^Expr,
+	using expr: Expr,
 	val:        ^Expr,
 	op:         UnaryOp,
 }
@@ -135,8 +154,10 @@ Stmt :: struct {
 }
 
 AnyStmt :: union {
+	^BadStmt,
 	^CompoundStmt,
 	^IfStmt,
+	^WhileStmt,
 	^SwitchStmt,
 	^GotoStmt,
 	^ReturnStmt,
@@ -144,6 +165,10 @@ AnyStmt :: union {
 	^LabelStmt,
 	^AutoDeclStmt,
 	^ExternDeclStmt,
+}
+
+BadStmt :: struct {
+	using stmt: Stmt,
 }
 
 CompoundStmt :: struct {
@@ -172,13 +197,13 @@ SwitchStmt :: struct {
 
 Case :: struct {
 	using node: Node,
-	val:        ^Expr,
+	val:        ^IntExpr,
 	body:       ^Stmt,
 }
 
 GotoStmt :: struct {
 	using stmt: Stmt,
-	label:      string,
+	label:      ^NameExpr,
 }
 
 ReturnStmt :: struct {
@@ -193,7 +218,7 @@ ImplicitStmt :: struct {
 
 LabelStmt :: struct {
 	using stmt: Stmt,
-	label:      string,
+	label:      ^NameExpr,
 }
 
 AutoDeclStmt :: struct {
@@ -223,8 +248,13 @@ Def :: struct {
 }
 
 AnyDef :: union {
+	^BadDef,
 	^VarDef,
 	^FuncDef,
+}
+
+BadDef :: struct {
+	using def: Def,
 }
 
 VarDef :: struct {
