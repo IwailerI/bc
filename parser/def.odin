@@ -1,6 +1,7 @@
 package parser
 
 import "ast"
+import "core:log"
 import "tokenizer"
 
 @(private)
@@ -45,6 +46,8 @@ parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
 
 	case .PAREN_L:
 		// name ( args ) stmt
+		discard_token(s) // (
+
 		args: [dynamic]^ast.NameExpr
 		defer if !success {
 			for name in args {
@@ -117,7 +120,7 @@ parse_ival_list :: proc(s: ^ParserState) -> (res: []ast.IVal, span: tokenizer.Sp
 		}
 
 		#partial switch next.kind {
-		case .INT_LIT:
+		case .INT_LIT, .CHAR_LIT:
 			val := parse_int(s) or_return
 			append(&vals, val)
 			span = tokenizer.span_combine(span, val.span)
@@ -130,7 +133,7 @@ parse_ival_list :: proc(s: ^ParserState) -> (res: []ast.IVal, span: tokenizer.Sp
 			return {}, {}, false
 		}
 
-		punct := take_token(s) or_return
+		punct := peek_token(s) or_return
 		#partial switch punct.kind {
 		case .SEMI: break loop
 		case .COMMA: take_token(s)

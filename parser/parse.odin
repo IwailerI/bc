@@ -1,5 +1,6 @@
 package parser
 
+import "core:log"
 import "core:strings"
 
 import "ast"
@@ -82,8 +83,9 @@ peek_token :: proc(s: ^ParserState) -> (token: tokenizer.Token, ok: bool) {
 }
 
 @(private)
-peek_tokens :: proc(s: ^ParserState, $n: int) -> (tokens: []tokenizer.Token, ok: bool) where n > 0,
-	n <= PARSER_LOOKAHEAD {
+peek_tokens :: proc(s: ^ParserState, $n: int) -> (tokens: []tokenizer.Token, ok: bool) {
+	#assert(n > 0)
+	#assert(n <= PARSER_LOOKAHEAD)
 	fill_lookahead(s)
 	tokens = s.cached[:min(n, s.cached_n)]
 	return tokens, len(tokens) == n
@@ -167,7 +169,7 @@ parse_name :: proc(s: ^ParserState) -> (expr: ^ast.NameExpr, ok: bool) {
 
 @(private)
 parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: bool) {
-	t := take_token(s) or_return
+	t := peek_token(s) or_return
 
 	#partial switch t.kind {
 	case .INT_LIT:
@@ -201,6 +203,8 @@ parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: 
 			res = 0
 		}
 
+		discard_token(s)
+
 		val := new(ast.IntExpr)
 		val^ = {
 			value = u64(res),
@@ -214,13 +218,13 @@ parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: 
 		ok: bool = true
 
 		if len(t.text) == 3 && t.text[0] == '\'' && t.text[1] != '*' && t.text[2] == '\'' {
-			val = u64(t.text[2])
+			val = u64(t.text[1])
 			ok = true
 		} else if len(t.text) == 4 && t.text[:2] == "'*" && t.text[3] == '\'' {
 			ok = true
 			switch t.text[2] {
 			case '0': val = 0
-			case 'e': val = ~u64(0)
+			case 'e': val = ast.EOF
 			case 't': val = '\t'
 			case 'n': val = '\n'
 			case '\'', '(', ')', '*', '"': val = u64(t.text[2])
@@ -228,20 +232,22 @@ parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: 
 			}
 		}
 
-		if ok {
-			res := new(ast.IntExpr)
-			res^ = {
-				value = u64(t.text[1]),
-				span  = t.span,
+		if !ok {
+			if !silent {
+				push_error(s, BadTokenError{t, .BAD_CHAR_LITERAL})
 			}
-			ast.init(res)
+
+			return {}, false
 		}
 
-		if !silent {
-			push_error(s, BadTokenError{t, .BAD_CHAR_LITERAL})
+		discard_token(s)
+		res := new(ast.IntExpr)
+		res^ = {
+			value = val,
+			span  = t.span,
 		}
-
-		return {}, false
+		ast.init(res)
+		return res, true
 
 	case:
 		if !silent {

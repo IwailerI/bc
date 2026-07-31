@@ -76,6 +76,14 @@ Iterator :: struct {
 	offset: int, // only used for span reporting
 }
 
+parse_single_token :: proc(s: string) -> (token: Token, ok: bool) {
+	it := Iterator {
+		src = s,
+	}
+	token = iterate(&it) or_return
+	return token, it.src == ""
+}
+
 iterate :: proc(it: ^Iterator) -> (token: Token, ok: bool) {
 	// trim whitespace
 	for len(it.src) > 0 && is_whitespace(it.src[0]) {
@@ -147,7 +155,7 @@ iterate :: proc(it: ^Iterator) -> (token: Token, ok: bool) {
 
 	case 'a' ..= 'z', 'A' ..= 'Z', '_':
 		size: int
-		for size = 1; size < len(it.src) && is_alpha(it.src[size]) || is_digit(it.src[size]); size += 1 {  }
+		for size = 1; size < len(it.src) && (is_alpha(it.src[size]) || is_digit(it.src[size])); size += 1 {  }
 		kind := KEYWORD_MAP[it.src[:size]] or_else .IDENT
 		return take_token(it, kind, size), true
 	}

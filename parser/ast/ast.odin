@@ -2,6 +2,8 @@ package ast
 
 import "../tokenizer"
 
+EOF :: ~u64(0)
+
 Node :: struct {
 	span:          tokenizer.Span,
 	concrete_node: AnyNode,
@@ -15,7 +17,6 @@ AnyNode :: union {
 	^NameExpr,
 	^IntExpr,
 	^StringExpr,
-	^ParensExpr,
 	^CallExpr,
 	^ConditionalExpr,
 	^BinOpExpr,
@@ -45,7 +46,6 @@ AnyExpr :: union {
 	^NameExpr,
 	^IntExpr,
 	^StringExpr,
-	^ParensExpr,
 	^CallExpr,
 	^ConditionalExpr,
 	^BinOpExpr,
@@ -69,11 +69,6 @@ IntExpr :: struct {
 StringExpr :: struct {
 	using expr: Expr,
 	data:       []u64,
-}
-
-ParensExpr :: struct {
-	using expr: Expr,
-	inner:      ^Expr,
 }
 
 CallExpr :: struct {

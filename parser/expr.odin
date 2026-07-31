@@ -85,15 +85,8 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			l := take_token(s) or_return // (
 			inner := parse_expr(s) or_return
 			r := take_token(s, .PAREN_R) or_return // )
-
-			res := new(ast.ParensExpr)
-			res^ = {
-				inner = inner,
-				span  = tokenizer.span_combine(l.span, r.span),
-			}
-			ast.init(res)
-
-			expr = res
+			inner.span = tokenizer.span_combine(l.span, r.span)
+			expr = inner
 		case:
 			WANT :: bit_set[tokenizer.Kind]{.IDENT, .INT_LIT, .CHAR_LIT, .STRING_LIT, .PAREN_L}
 			push_error(s, WrongTokenError{got = next, want = WANT})
