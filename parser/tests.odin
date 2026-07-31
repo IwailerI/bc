@@ -107,12 +107,9 @@ get_parser_state :: proc(t: ^testing.T, src: string, fail_on_error := true) -> ^
 	handle_error :: proc(ptr: rawptr, err: ParseError) {
 		s := (^State)(ptr)
 
-		level := log.Level.Info
 		if s.fail_on_error {
-			level = .Error
+			log.errorf("parse error: %w", err)
 		}
-
-		log.logf(level, "parse error: %w", err)
 	}
 
 	s.state = {
@@ -132,28 +129,28 @@ destroy_defs :: proc(defs: []^ast.Def) {
 	delete(defs)
 }
 
-reformat :: proc(t: ^testing.T, src: string) {
+reformat :: proc(t: ^testing.T, src, ans: string) {
 	res, errs := parse(src)
 	for err in errs {
 		log.errorf("error: %w", err)
 	}
 	delete(errs)
-	log.infof("%#w (%v)", res, res)
 
 	sb := strings.Builder{}
 	defer strings.builder_destroy(&sb)
 
 	w := strings.to_stream(&sb)
 	for v in res {
-		ast.print(w, v.concrete_node)
+		ast.print_scheme(w, v)
 		ast.destroy(v)
+		fmt.wprintln(w)
 	}
 	delete(res)
 
-	got := strings.to_string(sb)
+	got := strings.trim_space(strings.to_string(sb))
 
-	if src != got {
-		log.errorf("reformat failed: BEFORE:\n%s\n--- AFTER:\nn%s\n-----", src, got)
+	if ans != got {
+		log.errorf("reformat failed:\nhave: %s\nwant: %s", got, ans)
 	}
 }
 
@@ -174,8 +171,20 @@ test_reformat :: proc(t: ^testing.T) {
 			log.errorf("failed to read %s: %v", match, err)
 			continue
 		}
+
+		MARKER :: "--- AST ---"
+
+		idx := strings.index(string(data), MARKER)
+		if idx == -1 {
+			log.errorf("file %w does not contain answer marker (%w)", match, MARKER)
+			continue
+		}
+
+		src := data[:idx]
+		ans := data[idx + len(MARKER):]
+
 		log.infof("running %s...", match)
-		reformat(t, string(data))
+		reformat(t, string(src), strings.trim_space(string(ans)))
 	}
 }
 
@@ -185,12 +194,14 @@ test_parser_state :: proc(t: ^testing.T) {
 
 	{
 		tok, ok := peek_token(s)
+		tok.span = {}
 		testing.expect_value(t, tok, new_token("a"))
 		testing.expect_value(t, ok, true)
 	}
 
 	{
 		tok, ok := peek_token(s)
+		tok.span = {}
 		testing.expect_value(t, tok, new_token("a"))
 		testing.expect_value(t, ok, true)
 	}
@@ -199,6 +210,9 @@ test_parser_state :: proc(t: ^testing.T) {
 
 	{
 		toks, ok := peek_tokens(s, 2)
+		for &val in toks {
+			val.span = {}
+		}
 		testing.expect_value(t, len(toks), 2)
 		testing.expect_value(t, toks[0], new_token("b"))
 		testing.expect_value(t, toks[1], new_token("c"))
@@ -207,6 +221,7 @@ test_parser_state :: proc(t: ^testing.T) {
 
 	{
 		tok, ok := peek_token(s)
+		tok.span = {}
 		testing.expect_value(t, tok, new_token("b"))
 		testing.expect_value(t, ok, true)
 	}
@@ -216,6 +231,7 @@ test_parser_state :: proc(t: ^testing.T) {
 
 	{
 		tok, ok := peek_token(s)
+		tok.span = {}
 		testing.expect_value(t, tok, new_token("d"))
 		testing.expect_value(t, ok, true)
 	}
@@ -224,6 +240,7 @@ test_parser_state :: proc(t: ^testing.T) {
 
 	{
 		tok, ok := peek_token(s)
+		tok.span = {}
 		testing.expect_value(t, ok, false)
 	}
 }
@@ -232,110 +249,48 @@ test_parser_state :: proc(t: ^testing.T) {
 test_parse_def :: proc(t: ^testing.T) {
 	TestCase :: struct {
 		src:  string,
-		want: ast.AnyNode,
+		want: string,
 	}
 	// no ast.init because we are not downcasting
 	tests := []TestCase {
-		{"myvar;", &ast.VarDef{name = &ast.NameExpr{name = "myvar"}}},
-		{"myvar 1;", &ast.VarDef{name = &ast.NameExpr{name = "myvar"}, vals = {&ast.IntExpr{value = 1}}}},
-		{
-			"myvar 1, 2, 3;",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "myvar"},
-				vals = {&ast.IntExpr{value = 1}, &ast.IntExpr{value = 2}, &ast.IntExpr{value = 3}},
-			},
-		},
-		{"myvar a;", &ast.VarDef{name = &ast.NameExpr{name = "myvar"}, vals = {&ast.NameExpr{name = "a"}}}},
-		{
-			"myvar a, b, c;",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "myvar"},
-				vals = {&ast.NameExpr{name = "a"}, &ast.NameExpr{name = "b"}, &ast.NameExpr{name = "c"}},
-			},
-		},
-		{
-			"myvar 1, a, 2, c;",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "myvar"},
-				vals = {
-					&ast.IntExpr{value = 1},
-					&ast.NameExpr{name = "a"},
-					&ast.IntExpr{value = 2},
-					&ast.NameExpr{name = "c"},
-				},
-			},
-		},
-		{"othername;", &ast.VarDef{name = &ast.NameExpr{name = "othername"}}},
-		{"array[100];", &ast.VarDef{name = &ast.NameExpr{name = "array"}, size = &ast.IntExpr{value = 100}}},
-		{"array[0];", &ast.VarDef{name = &ast.NameExpr{name = "array"}, size = &ast.IntExpr{value = 0}}},
-		{"array['a'];", &ast.VarDef{name = &ast.NameExpr{name = "array"}, size = &ast.IntExpr{value = 'a'}}},
-		{
-			"array['a'] 1, 2, '3';",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "array"},
-				size = &ast.IntExpr{value = 'a'},
-				vals = {&ast.IntExpr{value = 1}, &ast.IntExpr{value = 2}, &ast.IntExpr{value = '3'}},
-			},
-		},
-		{
-			"array['a'] a, b, c;",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "array"},
-				size = &ast.IntExpr{value = 'a'},
-				vals = {&ast.NameExpr{name = "a"}, &ast.NameExpr{name = "b"}, &ast.NameExpr{name = "c"}},
-			},
-		},
-		{
-			"array['a'] a, 2, c;",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "array"},
-				size = &ast.IntExpr{value = 'a'},
-				vals = {&ast.NameExpr{name = "a"}, &ast.IntExpr{value = 2}, &ast.NameExpr{name = "c"}},
-			},
-		},
-		{
-			"array['a'] 1;",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "array"},
-				size = &ast.IntExpr{value = 'a'},
-				vals = {&ast.IntExpr{value = 1}},
-			},
-		},
-		{
-			"array    ['a'] a;",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "array"},
-				size = &ast.IntExpr{value = 'a'},
-				vals = {&ast.NameExpr{name = "a"}},
-			},
-		},
-		{
-			"array['*e'] a;",
-			&ast.VarDef {
-				name = &ast.NameExpr{name = "array"},
-				size = &ast.IntExpr{value = ast.EOF},
-				vals = {&ast.NameExpr{name = "a"}},
-			},
-		},
-		{"array  [  '\n'  ]  ;", &ast.VarDef{name = &ast.NameExpr{name = "array"}, size = &ast.IntExpr{value = '\n'}}},
+		{"myvar;", `VarDef(name=NameExpr("myvar"), size=nil)`},
+		{"myvar 1;", `VarDef(name=NameExpr("myvar"), size=nil, val=IntExpr(1))`},
+		{"myvar 1, 2, 3;", ``},
+		{"myvar a;", ``},
+		{"myvar a, b, c;", ``},
+		{"myvar 1, a, 2, c;", ``},
+		{"othername;", ``},
+		{"array[100];", ``},
+		{"array[0];", ``},
+		{"array['a'];", ``},
+		{"array['a'] 1, 2, '3';", ``},
+		{"array['a'] a, b, c;", ``},
+		{"array['a'] a, 2, c;", ``},
+		{"array['a'] 1;", ``},
+		{"array    ['a'] a;", ``},
+		{"array['*e'] a;", ``},
+		{"array  [  '\n'  ]  ;", ``},
 	}
 
 	for test in tests {
 		// FIXME: this leaks parser state until end of test
 		s := get_parser_state(t, test.src)
+
 		got, ok := parse_def(s)
 		defer ast.destroy(got)
 
-		switch {
-		case !ok: log.errorf("parse_def(%w) failed", test.src)
-		case !ast.eq(got.concrete_node, test.want):
-			want := ast.print_to_string(test.want)
-			defer delete(want)
+		if !ok {
+			log.errorf("parse_def(%w) failed", test.src)
+		}
 
-			res := ast.print_to_string(got.concrete_node)
-			defer delete(res)
+		gots := ast.print_schema_to_string(got)
+		defer delete(gots)
 
-			log.errorf("parse_def(%w) = %w, want %w", test.src, res, want)
+		gots = strings.trim_space(gots)
+
+		want := test.want
+		if gots != want {
+			log.errorf("parse_def(%w):\nhave: %v\nwant: %v", test.src, gots, want)
 		}
 	}
 }
@@ -417,7 +372,7 @@ test_parse_def_simple_var_init :: proc(t: ^testing.T) {
 		defer ast.destroy(got)
 	}
 
-	res := ast.print_to_string(got.concrete_node)
+	res := ast.print_to_string(got)
 	defer delete(res)
 
 	testing.expect_value(t, res, "myvar 1, 2, 3, 4, abc;\n")

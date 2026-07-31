@@ -4,14 +4,19 @@ import "core:fmt"
 import "core:io"
 import "core:strings"
 
-print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
+print :: proc(w: io.Writer, node: ^Node, indent: int = 0) {
 	write_indent :: proc(w: io.Writer, indent: int) {
 		for _ in 0 ..< indent {
 			fmt.wprintf(w, "\t")
 		}
 	}
 
-	switch c in node {
+	if node == nil {
+		fmt.wprint(w, "<nil pointer>")
+		return
+	}
+
+	switch c in node.concrete_node {
 	case nil: fmt.wprint(w, "<nil pointer>")
 	case ^BadDef: fmt.wprintf(w, "<bad def>\n")
 	case ^VarDef:
@@ -54,7 +59,7 @@ print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
 		}
 
 		fmt.wprintf(w, ") ")
-		print(w, c.body.concrete_node)
+		print(w, c.body)
 
 	case ^BadExpr: fmt.wprintf(w, "<bad expr>")
 	case ^NameExpr: fmt.wprint(w, c.name)
@@ -75,25 +80,25 @@ print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
 		}
 		fmt.wprint(w, `"`)
 	case ^CallExpr:
-		print(w, c.f.concrete_node, indent)
+		print(w, c.f, indent)
 		fmt.wprint(w, "(")
 		if len(c.args) > 0 {
-			print(w, c.args[0].concrete_node, indent)
+			print(w, c.args[0], indent)
 		}
 		if len(c.args) > 1 {
 			for arg in c.args[1:] {
 				fmt.wprint(w, ", ")
-				print(w, arg.concrete_node, indent)
+				print(w, arg, indent)
 			}
 		}
 		fmt.wprint(w, ")")
 	case ^ConditionalExpr:
 		fmt.wprint(w, "( ")
-		print(w, c.cond.concrete_node, indent)
+		print(w, c.cond, indent)
 		fmt.wprint(w, " ? ")
-		print(w, c.then_val.concrete_node, indent)
+		print(w, c.then_val, indent)
 		fmt.wprint(w, " : ")
-		print(w, c.else_val.concrete_node, indent)
+		print(w, c.else_val, indent)
 		fmt.wprint(w, " )")
 
 	case ^BinOpExpr:
@@ -133,14 +138,14 @@ print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
 		}
 
 		fmt.wprint(w, "(")
-		print(w, c.lhs.concrete_node, indent)
+		print(w, c.lhs, indent)
 		if c.op == .INDEX {
 			fmt.wprint(w, "[")
-			print(w, c.rhs.concrete_node, indent)
+			print(w, c.rhs, indent)
 			fmt.wprint(w, "]")
 		} else {
 			fmt.wprintf(w, " %s ", OP_STRING[c.op])
-			print(w, c.rhs.concrete_node, indent)
+			print(w, c.rhs, indent)
 			fmt.wprint(w, ")")
 		}
 	case ^UnaryOpExpr:
@@ -158,11 +163,11 @@ print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
 
 		if c.op in IS_SUFFIX {
 			fmt.wprint(w, "(")
-			print(w, c.val.concrete_node, indent)
+			print(w, c.val, indent)
 			fmt.wprintf(w, "%s)", OP_STRING[c.op])
 		} else {
 			fmt.wprintf(w, "(%s", OP_STRING[c.op])
-			print(w, c.val.concrete_node, indent)
+			print(w, c.val, indent)
 			fmt.wprint(w, ")")
 		}
 
@@ -176,26 +181,26 @@ print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
 		fmt.wprint(w, "{\n")
 		for stmt in c.body {
 			write_indent(w, indent + 1)
-			print(w, stmt.concrete_node, indent + 1)
+			print(w, stmt, indent + 1)
 		}
 		write_indent(w, indent)
 		fmt.wprint(w, "}\n")
 	case ^IfStmt:
 		fmt.wprint(w, "if (")
-		print(w, c.cond.concrete_node, indent + 1)
+		print(w, c.cond, indent + 1)
 		fmt.wprint(w, ") ")
-		print(w, c.then_stmt.concrete_node, indent)
+		print(w, c.then_stmt, indent)
 		if (c.else_stmt != nil) {
 			write_indent(w, indent)
 			fmt.wprint(w, "else ")
-			print(w, c.else_stmt.concrete_node, indent)
+			print(w, c.else_stmt, indent)
 		}
 
 	case ^WhileStmt:
 		fmt.wprint(w, "while (")
-		print(w, c.cond.concrete_node, indent + 1)
+		print(w, c.cond, indent + 1)
 		fmt.wprint(w, ") ")
-		print(w, c.body.concrete_node, indent)
+		print(w, c.body, indent)
 
 	case ^GotoStmt: fmt.wprintf(w, "goto %s;\n", c.label.name)
 	case ^ReturnStmt:
@@ -204,21 +209,21 @@ print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
 			return
 		}
 		fmt.wprint(w, "return ")
-		print(w, c.val.concrete_node, indent)
+		print(w, c.val, indent)
 		fmt.wprint(w, ";\n")
 	case ^ImplicitStmt:
-		print(w, c.val.concrete_node, indent)
+		print(w, c.val, indent)
 		fmt.wprint(w, ";\n")
 	case ^LabelStmt: fmt.wprintf(w, "%s:\n", c.label.name)
 	case ^AutoDeclStmt:
 		fmt.wprint(w, "auto ")
 		if len(c.decls) > 0 {
-			print(w, c.decls[0].concrete_node, indent)
+			print(w, c.decls[0], indent)
 		}
 		if len(c.decls) > 1 {
 			for decl in c.decls[1:] {
 				fmt.wprint(w, ", ")
-				print(w, decl.concrete_node, indent)
+				print(w, decl, indent)
 			}
 		}
 		fmt.wprint(w, ";\n")
@@ -240,7 +245,7 @@ print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
 		fmt.wprint(w, ";\n")
 	case ^SwitchStmt:
 		fmt.wprint(w, "switch ")
-		print(w, c.val.concrete_node, indent)
+		print(w, c.val, indent)
 		if len(c.cases) == 0 {
 			fmt.wprint(w, " {}\n")
 			return
@@ -248,18 +253,210 @@ print :: proc(w: io.Writer, node: AnyNode, indent: int = 0) {
 		fmt.wprint(w, " {\n")
 		for cs in c.cases {
 			write_indent(w, indent)
-			print(w, cs.node.concrete_node, indent)
+			print(w, &cs.node, indent)
 		}
 		write_indent(w, indent)
 		fmt.wprint(w, "}\n")
 	case ^Case:
 		fmt.wprintf(w, "case %d: ")
-		print(w, c.body.concrete_node, indent)
+		print(w, c.body, indent)
 	}
 }
 
-print_to_string :: proc(node: AnyNode, indent: int = 0) -> string {
+print_to_string :: proc(node: ^Node, indent: int = 0) -> string {
 	sb := strings.Builder{}
 	print(strings.to_stream(&sb), node, indent)
+	return strings.to_string(sb)
+}
+
+print_scheme :: proc(w: io.Writer, node: ^Node) {
+	if node == nil {
+		fmt.wprint(w, "nil")
+		return
+	}
+
+	switch c in node.concrete_node {
+	case nil: fmt.wprint(w, "nil")
+	case ^BadDef: fmt.wprintf(w, "BadDef")
+	case ^VarDef:
+		print_ival :: proc(w: io.Writer, ival: IVal) {
+			switch v in ival {
+			case ^IntExpr: print_scheme(w, v)
+			case ^NameExpr: print_scheme(w, v)
+			}
+		}
+
+		fmt.wprintf(w, "VarDef(name=")
+		print_scheme(w, c.name)
+		fmt.wprintf(w, ", size=")
+		print_scheme(w, c.size)
+
+		for val in c.vals {
+			fmt.wprintf(w, ", val=")
+			print_ival(w, val)
+		}
+
+		fmt.wprint(w, ")")
+
+	case ^FuncDef:
+		fmt.wprintf(w, "FuncDef(name=")
+		print_scheme(w, c.name)
+
+		for arg in c.args {
+			fmt.wprintf(w, ", arg=")
+			print_scheme(w, arg)
+		}
+
+		fmt.wprintf(w, ", body=")
+		print_scheme(w, c.body)
+		fmt.wprintf(w, ")")
+
+	case ^BadExpr: fmt.wprintf(w, "BadExpr")
+	case ^NameExpr: fmt.wprintf(w, "NameExpr(%q)", c.name)
+	case ^IntExpr: fmt.wprintf(w, "IntExpr(%d)", c.value)
+	case ^StringExpr:
+		is_wide :: proc(data: []u64) -> bool {
+			for v in data {
+				if v > 0xff {
+					return true
+				}
+			}
+			return false
+		}
+
+		if is_wide(c.data) {
+			fmt.wprintf(w, "StringExpr(%v)", c.data)
+		} else {
+			s := make([dynamic]byte, len(c.data))
+			defer delete(s)
+			for v, i in c.data {
+				s[i] = byte(v)
+			}
+			fmt.wprintf(w, "StringExpr(%q)", s)
+		}
+	case ^CallExpr:
+		fmt.wprintf(w, "CallExpr(f=")
+		print_scheme(w, c.f)
+		for arg in c.args {
+			fmt.wprintf(w, ", arg=")
+			print_scheme(w, arg)
+		}
+		fmt.wprintf(w, ")")
+	case ^ConditionalExpr:
+		fmt.wprintf(w, "ConditionalExpr(cond=")
+		print_scheme(w, c.cond)
+		fmt.wprintf(w, ", then_val=")
+		print_scheme(w, c.then_val)
+		fmt.wprintf(w, ", else_val=")
+		print_scheme(w, c.else_val)
+		fmt.wprintf(w, " )")
+
+	case ^BinOpExpr:
+		fmt.wprintf(w, "BinOpExpr(op=%v, lhs=", c.op)
+		print_scheme(w, c.lhs)
+		fmt.wprintf(w, ", rhs=")
+		print_scheme(w, c.rhs)
+		fmt.wprintf(w, ")")
+	case ^UnaryOpExpr:
+		fmt.wprintf(w, "UnaryOp(op=%v, val=", c.op)
+		print_scheme(w, c.val)
+		fmt.wprintf(w, ")")
+
+	case ^BadStmt: fmt.wprintf(w, "BadStmt")
+	case ^CompoundStmt:
+		fmt.wprintf(w, "CompoundStmt([")
+		if len(c.body) > 0 {
+			print_scheme(w, c.body[0])
+			for val in c.body[1:] {
+				fmt.wprintf(w, ", ")
+				print_scheme(w, val)
+			}
+		}
+		fmt.wprintf(w, "])")
+	case ^IfStmt:
+		fmt.wprint(w, "IfStmt(cond=")
+		print_scheme(w, c.cond)
+		fmt.wprint(w, ", then_stmt=")
+		print_scheme(w, c.then_stmt)
+		if c.else_stmt != nil {
+			fmt.wprint(w, ", else_stmt=")
+			print_scheme(w, c.else_stmt)
+		}
+		fmt.wprint(w, ")")
+
+	case ^WhileStmt:
+		fmt.wprint(w, "WhileStmt(cond=")
+		print_scheme(w, c.cond)
+		fmt.wprint(w, ", body=")
+		print_scheme(w, c.body)
+		fmt.wprint(w, ")")
+
+	case ^GotoStmt:
+		fmt.wprintf(w, "GotoStmt(")
+		print_scheme(w, c.label)
+		fmt.wprintf(w, ")")
+	case ^ReturnStmt:
+		if c.val == nil {
+			fmt.wprintf(w, "ReturnStmt")
+			return
+		}
+		fmt.wprintf(w, "GotoStmt(")
+		print_scheme(w, c.val)
+		fmt.wprintf(w, ")")
+	case ^ImplicitStmt:
+		fmt.wprintf(w, "ImplicitStmt(")
+		print_scheme(w, c.val)
+		fmt.wprintf(w, ")")
+	case ^LabelStmt:
+		fmt.wprintf(w, "LabelStmt(")
+		print_scheme(w, c.label)
+		fmt.wprintf(w, ")")
+	case ^AutoDeclStmt:
+		fmt.wprintf(w, "AutoDeclStmt([")
+		if len(c.decls) > 0 {
+			print_scheme(w, c.decls[0])
+			for val in c.decls[1:] {
+				fmt.wprintf(w, ", ")
+				print_scheme(w, val)
+			}
+		}
+		fmt.wprintf(w, "])")
+	case ^AutoDecl:
+		fmt.wprintf(w, "AutoDecl(name=")
+		print_scheme(w, c.name)
+		fmt.wprintf(w, ", size=")
+		print_scheme(w, c.size)
+		fmt.wprintf(w, ")")
+	case ^ExternDeclStmt:
+		fmt.wprintf(w, "ExternDeclStmt([")
+		if len(c.decls) > 0 {
+			print_scheme(w, c.decls[0])
+			for val in c.decls[1:] {
+				fmt.wprintf(w, ", ")
+				print_scheme(w, val)
+			}
+		}
+		fmt.wprintf(w, "])")
+	case ^SwitchStmt:
+		fmt.wprintf(w, "SwitchStmt(val=")
+		print_scheme(w, c.val)
+		for val in c.cases {
+			fmt.wprintf(w, ", case=")
+			print_scheme(w, val)
+		}
+		fmt.wprintf(w, ")")
+	case ^Case:
+		fmt.wprintf(w, "Case(val=")
+		print_scheme(w, c.val)
+		fmt.wprintf(w, ", body=")
+		print_scheme(w, c.body)
+		fmt.wprintf(w, ")")
+	}
+}
+
+print_schema_to_string :: proc(node: ^Node) -> string {
+	sb: strings.Builder
+	w := strings.to_stream(&sb)
+	print_scheme(w, node)
 	return strings.to_string(sb)
 }

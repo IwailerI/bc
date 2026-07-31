@@ -6,6 +6,10 @@ import "tokenizer"
 
 @(private)
 parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
+	if at_eof(s) {
+		return nil, false
+	}
+
 	name := parse_name(s) or_return
 
 	#partial switch token := peek_token(s) or_else {}; token.kind {

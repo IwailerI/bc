@@ -9,7 +9,7 @@ Node :: struct {
 	concrete_node: AnyNode,
 }
 
-AnyNode :: union {
+AnyNode :: union #shared_nil {
 	^BadDef,
 	^VarDef,
 	^FuncDef,
@@ -41,7 +41,7 @@ Expr :: struct {
 	concrete_expr: AnyExpr,
 }
 
-AnyExpr :: union {
+AnyExpr :: union #shared_nil {
 	^BadExpr,
 	^NameExpr,
 	^IntExpr,
@@ -148,7 +148,7 @@ Stmt :: struct {
 	concrete_stmt: AnyStmt,
 }
 
-AnyStmt :: union {
+AnyStmt :: union #shared_nil {
 	^BadStmt,
 	^CompoundStmt,
 	^IfStmt,
@@ -242,7 +242,7 @@ Def :: struct {
 	concrete_def: AnyDef,
 }
 
-AnyDef :: union {
+AnyDef :: union #shared_nil {
 	^BadDef,
 	^VarDef,
 	^FuncDef,
