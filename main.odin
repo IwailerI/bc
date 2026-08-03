@@ -1,16 +1,14 @@
 package main
 
-import "core:bufio"
 import "core:flags"
 import "core:fmt"
 import "core:io"
 import "core:log"
 import "core:os"
-import "core:strings"
 
+import "ast"
 import "parser"
-import "parser/ast"
-import "parser/tokenizer"
+import "tokenizer"
 
 Emit :: enum {
 	TOKENS,

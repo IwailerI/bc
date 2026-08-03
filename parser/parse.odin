@@ -2,8 +2,8 @@ package parser
 
 import "core:strings"
 
-import "ast"
-import "tokenizer"
+import "../ast"
+import "../tokenizer"
 
 parse :: proc(src: string) -> (result: []^ast.Def, errors: []ParseError) {
 	drop_comments :: proc(it: rawptr) -> (tokenizer.Token, bool) {

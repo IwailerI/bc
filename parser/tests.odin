@@ -9,8 +9,8 @@ import "core:os"
 import "core:strings"
 import "core:testing"
 
-import "ast"
-import "tokenizer"
+import "../ast"
+import "../tokenizer"
 
 TokenLike :: union {
 	tokenizer.Token,

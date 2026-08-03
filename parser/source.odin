@@ -3,7 +3,7 @@ package parser
 import "core:slice"
 import "core:strings"
 
-import "tokenizer"
+import "../tokenizer"
 
 Source :: struct {
 	lines: []SourceLine,

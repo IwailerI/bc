@@ -3,7 +3,7 @@ package parser
 import "core:fmt"
 import "core:io"
 
-import "tokenizer"
+import "../tokenizer"
 
 ParseError :: union {
 	UnexpectedEOFError,

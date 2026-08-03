@@ -1,10 +1,9 @@
 package parser
 
-import "core:log"
 import "core:slice"
 
-import "ast"
-import "tokenizer"
+import "../ast"
+import "../tokenizer"
 
 @(private)
 parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
