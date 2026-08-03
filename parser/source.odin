@@ -59,7 +59,7 @@ find_source_line :: proc(src: Source, pos: int) -> (line: int, ok: bool) {
 	l := 0
 	r := len(src.lines)
 
-	for r - l > 1 {
+	loop: for r - l > 1 {
 		c := (l + r) / 2
 		span := src.lines[c].span
 
@@ -67,7 +67,7 @@ find_source_line :: proc(src: Source, pos: int) -> (line: int, ok: bool) {
 		case span.start ..< span.end:
 			l = c
 			r = c + 1
-			break
+			break loop
 		case 0 ..< span.start: r = c
 		case: l = c + 1
 		}

@@ -39,6 +39,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 
 		else_branch: ^ast.Stmt
 		if next_is(s, .ELSE) {
+			discard_token(s) // else
 			else_branch = parse_stmt(s) or_return
 			last_span = else_branch.span
 		}
@@ -98,6 +99,17 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 
 	case .RETURN:
 		kw, _ := take_token(s) // return
+
+		if (peek_token(s) or_else {}).kind == .SEMI {
+			semi, _ := take_token(s)
+			res := new(ast.ReturnStmt)
+			res^ = {
+				span = tokenizer.span_combine(kw.span, semi.span),
+			}
+			ast.init(res)
+
+			return res, true
+		}
 
 		expr := parse_expr(s) or_return
 		defer if !success {
@@ -166,7 +178,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 				break
 			}
 
-			take_token(s, .COMMA) or_return
+			discard_token(s) // ,
 			name := parse_name(s) or_return
 			append(&names, name)
 		}
@@ -180,7 +192,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 		}
 		ast.init(res)
 
-		return res, false
+		return res, true
 
 	case .AUTO:
 		kw, _ := take_token(s) // auto
@@ -258,6 +270,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 		stmts: [dynamic]^ast.Stmt
 		cases: [dynamic]^ast.Case
 		defer delete(stmts)
+		defer delete(cases)
 		defer if !success {
 			ast.destroy(last_case)
 
@@ -286,7 +299,11 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 		for !next_is(s, .CURLY_R) {
 			if next_is(s, .CASE) {
 				// new case, flush previous statements
-				if last_case != nil {
+				if last_case == nil {
+					for stmt in stmts {
+						ast.destroy(stmt)
+					}
+				} else {
 					null_span := tokenizer.Span{last_case.span.end, last_case.span.end}
 					last_case.body = combine_stmts(stmts[:], null_span)
 					append(&cases, last_case)
@@ -311,7 +328,11 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 			}
 		}
 
-		if last_case != nil {
+		if last_case == nil {
+			for stmt in stmts {
+				ast.destroy(stmt)
+			}
+		} else {
 			null_span := tokenizer.Span{last_case.span.end, last_case.span.end}
 			last_case.body = combine_stmts(stmts[:], null_span)
 			append(&cases, last_case)

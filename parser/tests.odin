@@ -131,26 +131,41 @@ destroy_defs :: proc(defs: []^ast.Def) {
 
 reformat :: proc(t: ^testing.T, src, ans: string) {
 	res, errs := parse(src)
+	defer {
+		for v in res {
+			ast.destroy(v)
+		}
+		delete(res)
+	}
+
 	for err in errs {
 		log.errorf("error: %w", err)
 	}
+	had_errs := len(errs) > 0
 	delete(errs)
+	if had_errs {
+		log.error("parse failed with errors")
+		return
+	}
 
 	sb := strings.Builder{}
 	defer strings.builder_destroy(&sb)
 
+	sb2 := strings.Builder{}
+	defer strings.builder_destroy(&sb2)
+
 	w := strings.to_stream(&sb)
 	for v in res {
 		ast.print_scheme(w, v)
-		ast.destroy(v)
 		fmt.wprintln(w)
+
+		ast.print(strings.to_stream(&sb2), v)
 	}
-	delete(res)
 
 	got := strings.trim_space(strings.to_string(sb))
 
 	if ans != got {
-		log.errorf("reformat failed:\nhave: %s\nwant: %s", got, ans)
+		log.errorf("reformat failed:\nhave: %s\nwant: %s\nreconstructed code:\n%s", got, ans, strings.to_string(sb2))
 	}
 }
 
@@ -183,7 +198,7 @@ test_reformat :: proc(t: ^testing.T) {
 		src := data[:idx]
 		ans := data[idx + len(MARKER):]
 
-		log.infof("running %s...", match)
+		log.debugf("running %s...", match)
 		reformat(t, string(src), strings.trim_space(string(ans)))
 	}
 }
@@ -251,25 +266,51 @@ test_parse_def :: proc(t: ^testing.T) {
 		src:  string,
 		want: string,
 	}
-	// no ast.init because we are not downcasting
+
 	tests := []TestCase {
+		// Variables
 		{"myvar;", `VarDef(name=NameExpr("myvar"), size=nil)`},
 		{"myvar 1;", `VarDef(name=NameExpr("myvar"), size=nil, val=IntExpr(1))`},
-		{"myvar 1, 2, 3;", ``},
-		{"myvar a;", ``},
-		{"myvar a, b, c;", ``},
-		{"myvar 1, a, 2, c;", ``},
-		{"othername;", ``},
-		{"array[100];", ``},
-		{"array[0];", ``},
-		{"array['a'];", ``},
-		{"array['a'] 1, 2, '3';", ``},
-		{"array['a'] a, b, c;", ``},
-		{"array['a'] a, 2, c;", ``},
-		{"array['a'] 1;", ``},
-		{"array    ['a'] a;", ``},
-		{"array['*e'] a;", ``},
-		{"array  [  '\n'  ]  ;", ``},
+		{
+			"myvar 1,  2, \t3;",
+			`VarDef(name=NameExpr("myvar"), size=nil, val=IntExpr(1), val=IntExpr(2), val=IntExpr(3))`,
+		},
+		{"myvar a;", `VarDef(name=NameExpr("myvar"), size=nil, val=NameExpr("a"))`},
+		{
+			"myvar a, b, c;",
+			`VarDef(name=NameExpr("myvar"), size=nil, val=NameExpr("a"), val=NameExpr("b"), val=NameExpr("c"))`,
+		},
+		{
+			"myvar 1, a, 2, c;",
+			`VarDef(name=NameExpr("myvar"), size=nil, val=IntExpr(1), val=NameExpr("a"), val=IntExpr(2), val=NameExpr("c"))`,
+		},
+		{"othername;", `VarDef(name=NameExpr("othername"), size=nil)`},
+		{"array[100];", `VarDef(name=NameExpr("array"), size=IntExpr(100))`},
+		{"array[0];", `VarDef(name=NameExpr("array"), size=IntExpr(0))`},
+		{"array['a'];", `VarDef(name=NameExpr("array"), size=IntExpr(97))`},
+		{
+			"array['a'] 1, 2, '3';",
+			`VarDef(name=NameExpr("array"), size=IntExpr(97), val=IntExpr(1), val=IntExpr(2), val=IntExpr(51))`,
+		},
+		{
+			"array['a'] a, b, c;",
+			`VarDef(name=NameExpr("array"), size=IntExpr(97), val=NameExpr("a"), val=NameExpr("b"), val=NameExpr("c"))`,
+		},
+		{
+			"array['a'] a, 2, c;",
+			`VarDef(name=NameExpr("array"), size=IntExpr(97), val=NameExpr("a"), val=IntExpr(2), val=NameExpr("c"))`,
+		},
+		{"array['a'] 1;", `VarDef(name=NameExpr("array"), size=IntExpr(97), val=IntExpr(1))`},
+		{"array    ['a'] a;", `VarDef(name=NameExpr("array"), size=IntExpr(97), val=NameExpr("a"))`},
+		{"array['*e'] a;", `VarDef(name=NameExpr("array"), size=IntExpr(18446744073709551615), val=NameExpr("a"))`},
+		{"array  [  '\n'  ]  ;", `VarDef(name=NameExpr("array"), size=IntExpr(10))`},
+
+		// Functions
+		{
+			"myfunc(a, b, c) {}",
+			`FuncDef(name=NameExpr("myfunc"), arg=NameExpr("a"), arg=NameExpr("b"), arg=NameExpr("c"), body=CompoundStmt([]))`,
+		},
+		{"noargs() {}", `FuncDef(name=NameExpr("noargs"), body=CompoundStmt([]))`},
 	}
 
 	for test in tests {
@@ -312,6 +353,7 @@ test_parse_int :: proc(t: ^testing.T) {
 		{"18446744073709551615", false, ~u64(0)},
 		// Octal
 		{"0123", false, 0o123},
+		{"0999", false, 9 * 8 * 8 + 9 * 8 + 9},
 		// Character
 		{"'a'", false, 'a'},
 		{"'*n'", false, '\n'},
@@ -320,6 +362,7 @@ test_parse_int :: proc(t: ^testing.T) {
 		{"'**'", false, '*'},
 		// Errors
 		{"'*l'", true, 0},
+		{"abc", true, 0},
 	}
 
 	for test in tests {
@@ -343,6 +386,217 @@ test_parse_int :: proc(t: ^testing.T) {
 		case got == nil: log.errorf("parse_int(%w) = nil, want %w", test.src, test.want)
 		case got.value != test.want: log.errorf("parse_int(%w) = %w, want %w", test.src, got.value, test.want)
 		}
+	}
+}
+
+@(test)
+test_parse_stmt :: proc(t: ^testing.T) {
+	TestCase :: struct {
+		src:  string,
+		want: string,
+	}
+
+	tests := []TestCase {
+		// Compound
+		{`{}`, `CompoundStmt([])`},
+		{`;`, `CompoundStmt([])`},
+
+		// Conditional
+		{`if (1) a:`, `IfStmt(cond=IntExpr(1), then_stmt=LabelStmt(NameExpr("a")))`},
+		{
+			`if (1) a: else b:`,
+			`IfStmt(cond=IntExpr(1), then_stmt=LabelStmt(NameExpr("a")), else_stmt=LabelStmt(NameExpr("b")))`,
+		},
+
+		// While
+		{`while (1) {}`, `WhileStmt(cond=IntExpr(1), body=CompoundStmt([]))`},
+
+		// Switch
+		{`switch 1 if(1) {}`, `SwitchStmt(val=IntExpr(1))`},
+		{
+			`switch 1 {blabla: case 2: a: case 3: b:}`,
+			`SwitchStmt(val=IntExpr(1), case=Case(val=IntExpr(2), body=LabelStmt(NameExpr("a"))), case=Case(val=IntExpr(3), body=LabelStmt(NameExpr("b"))))`,
+		},
+
+		// Goto
+		{`goto asd;`, `GotoStmt(NameExpr("asd"))`},
+
+		// Return
+		{`return 1 + 2;`, `ReturnStmt(BinOpExpr(op=ADD, lhs=IntExpr(1), rhs=IntExpr(2)))`},
+		{`return;`, `ReturnStmt`},
+
+		// Implicit
+		{`1 + 2;`, `ImplicitStmt(BinOpExpr(op=ADD, lhs=IntExpr(1), rhs=IntExpr(2)))`},
+		{`print("hello world!");`, `ImplicitStmt(CallExpr(f=NameExpr("print"), arg=StringExpr("hello world!")))`},
+
+		// External
+		{`extrn a, b, c;`, `ExternDeclStmt([NameExpr("a"), NameExpr("b"), NameExpr("c")])`},
+		{`extrn a;`, `ExternDeclStmt([NameExpr("a")])`},
+
+		// Auto
+		{`auto a;`, `AutoDeclStmt([AutoDecl(name=NameExpr("a"))])`},
+		{
+			`auto a, b, c;`,
+			`AutoDeclStmt([AutoDecl(name=NameExpr("a")), AutoDecl(name=NameExpr("b")), AutoDecl(name=NameExpr("c"))])`,
+		},
+		{`auto a 2;`, `AutoDeclStmt([AutoDecl(name=NameExpr("a"), size=IntExpr(2))])`},
+		{
+			`auto a, b 1, c;`,
+			`AutoDeclStmt([AutoDecl(name=NameExpr("a")), AutoDecl(name=NameExpr("b"), size=IntExpr(1)), AutoDecl(name=NameExpr("c"))])`,
+		},
+		{
+			`auto a, b, c 2;`,
+			`AutoDeclStmt([AutoDecl(name=NameExpr("a")), AutoDecl(name=NameExpr("b")), AutoDecl(name=NameExpr("c"), size=IntExpr(2))])`,
+		},
+	}
+
+	for test in tests {
+		log.debugf("test: %w", test)
+
+		// FIXME: this leaks parser state until end of test
+		s := get_parser_state(t, test.src)
+
+		got, ok := parse_stmt(s)
+		defer ast.destroy(got)
+
+		if !ok {
+			log.errorf("parse_stmt(%w) failed", test.src)
+			continue
+		}
+
+		gots := ast.print_schema_to_string(got)
+		defer delete(gots)
+
+		gots = strings.trim_space(gots)
+
+		want := test.want
+		if gots != want {
+			log.errorf("parse_stmt(%w):\nhave: %v\nwant: %v", test.src, gots, want)
+			continue
+		}
+
+		log.debugf("OK!")
+	}
+}
+
+@(test)
+test_parse_expr :: proc(t: ^testing.T) {
+	TestCase :: struct {
+		src:  string,
+		want: string,
+	}
+
+	tests := []TestCase {
+		// Literals
+		{`123`, `IntExpr(123)`},
+		{`"Hello!"`, `StringExpr("Hello!")`},
+		{`"newline:*n quote:*" <-"`, `StringExpr("newline:\n quote:\" <-")`},
+		{`"a a a *e <-"`, `StringExpr([97, 32, 97, 32, 97, 32, 18446744073709551615, 32, 60, 45])`},
+		// Unary operations
+		{`+1`, `IntExpr(1)`}, // non-standard
+		{`-1`, `UnaryOpExpr(op=NEG, val=IntExpr(1))`}, // non-standard
+		{`!1`, `UnaryOpExpr(op=NOT, val=IntExpr(1))`},
+		{`++1`, `UnaryOpExpr(op=PRE_INC, val=IntExpr(1))`},
+		{`1++`, `UnaryOpExpr(op=POST_INC, val=IntExpr(1))`},
+		{`--1`, `UnaryOpExpr(op=PRE_DEC, val=IntExpr(1))`},
+		{`1--`, `UnaryOpExpr(op=POST_DEC, val=IntExpr(1))`},
+		{`*1`, `UnaryOpExpr(op=DEREF, val=IntExpr(1))`},
+		{`&1`, `UnaryOpExpr(op=REF, val=IntExpr(1))`},
+		// Binary operations
+		{`1[2]`, `BinOpExpr(op=INDEX, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 * 2`, `BinOpExpr(op=MUL, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 / 2`, `BinOpExpr(op=DIV, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 % 2`, `BinOpExpr(op=MOD, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 + 2`, `BinOpExpr(op=ADD, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 - 2`, `BinOpExpr(op=SUB, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 << 2`, `BinOpExpr(op=SHIFT_L, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 >> 2`, `BinOpExpr(op=SHIFT_R, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 < 2`, `BinOpExpr(op=LT, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 > 2`, `BinOpExpr(op=GT, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 <= 2`, `BinOpExpr(op=LE, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 >= 2`, `BinOpExpr(op=GE, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 == 2`, `BinOpExpr(op=EQ, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 != 2`, `BinOpExpr(op=NEQ, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 & 2`, `BinOpExpr(op=AND, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 | 2`, `BinOpExpr(op=OR, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 = 2`, `BinOpExpr(op=ASSIGN, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =* 2`, `BinOpExpr(op=ASSIGN_MUL, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =/ 2`, `BinOpExpr(op=ASSIGN_DIV, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =% 2`, `BinOpExpr(op=ASSIGN_MOD, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =+ 2`, `BinOpExpr(op=ASSIGN_ADD, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =- 2`, `BinOpExpr(op=ASSIGN_SUB, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =<< 2`, `BinOpExpr(op=ASSIGN_SHIFT_L, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =>> 2`, `BinOpExpr(op=ASSIGN_SHIFT_R, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =< 2`, `BinOpExpr(op=ASSIGN_LT, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 => 2`, `BinOpExpr(op=ASSIGN_GT, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =<= 2`, `BinOpExpr(op=ASSIGN_LE, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =>= 2`, `BinOpExpr(op=ASSIGN_GE, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 === 2`, `BinOpExpr(op=ASSIGN_EQ, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =!= 2`, `BinOpExpr(op=ASSIGN_NEQ, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =& 2`, `BinOpExpr(op=ASSIGN_AND, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		{`1 =| 2`, `BinOpExpr(op=ASSIGN_OR, lhs=IntExpr(1), rhs=IntExpr(2))`},
+		// Associativity
+		{`1 + 2 + 3`, `BinOpExpr(op=ADD, lhs=BinOpExpr(op=ADD, lhs=IntExpr(1), rhs=IntExpr(2)), rhs=IntExpr(3))`},
+		{
+			`1 = 2 = 3`,
+			`BinOpExpr(op=ASSIGN, lhs=IntExpr(1), rhs=BinOpExpr(op=ASSIGN, lhs=IntExpr(2), rhs=IntExpr(3)))`,
+		},
+		// Other operations
+		{`1(2, 3)`, `CallExpr(f=IntExpr(1), arg=IntExpr(2), arg=IntExpr(3))`},
+		{`1()`, `CallExpr(f=IntExpr(1))`},
+		{`1 ? 2 : 3`, `ConditionalExpr(cond=IntExpr(1), then_val=IntExpr(2), else_val=IntExpr(3))`},
+		// Grouping / precedence
+		{`1 + (2 + 3)`, `BinOpExpr(op=ADD, lhs=IntExpr(1), rhs=BinOpExpr(op=ADD, lhs=IntExpr(2), rhs=IntExpr(3)))`},
+		{
+			`(((((((1 + 2)))))) + 3)`,
+			`BinOpExpr(op=ADD, lhs=BinOpExpr(op=ADD, lhs=IntExpr(1), rhs=IntExpr(2)), rhs=IntExpr(3))`,
+		},
+		{`1 + 2 * 3`, `BinOpExpr(op=ADD, lhs=IntExpr(1), rhs=BinOpExpr(op=MUL, lhs=IntExpr(2), rhs=IntExpr(3)))`},
+		{`1 * 2 + 3`, `BinOpExpr(op=ADD, lhs=BinOpExpr(op=MUL, lhs=IntExpr(1), rhs=IntExpr(2)), rhs=IntExpr(3))`},
+		// Realistic cases
+		{
+			`a = n+1`,
+			`BinOpExpr(op=ASSIGN, lhs=NameExpr("a"), rhs=BinOpExpr(op=ADD, lhs=NameExpr("n"), rhs=IntExpr(1)))`,
+		},
+		{
+			`c = i = 0`,
+			`BinOpExpr(op=ASSIGN, lhs=NameExpr("c"), rhs=BinOpExpr(op=ASSIGN, lhs=NameExpr("i"), rhs=IntExpr(0)))`,
+		},
+		{
+			`c =+ v[i] *10`,
+			`BinOpExpr(op=ASSIGN_ADD, lhs=NameExpr("c"), rhs=BinOpExpr(op=MUL, lhs=BinOpExpr(op=INDEX, lhs=NameExpr("v"), rhs=NameExpr("i")), rhs=IntExpr(10)))`,
+		},
+		{
+			`v[i++] = c%a`,
+			`BinOpExpr(op=ASSIGN, lhs=BinOpExpr(op=INDEX, lhs=NameExpr("v"), rhs=UnaryOpExpr(op=POST_INC, val=NameExpr("i"))), rhs=BinOpExpr(op=MOD, lhs=NameExpr("c"), rhs=NameExpr("a")))`,
+		},
+		{`c =/ a--`, `BinOpExpr(op=ASSIGN_DIV, lhs=NameExpr("c"), rhs=UnaryOpExpr(op=POST_DEC, val=NameExpr("a")))`},
+	}
+
+	for test in tests {
+		// FIXME: this leaks parser state until end of test
+		s := get_parser_state(t, test.src)
+
+		log.debugf("test %w", test)
+		got, ok := parse_expr(s)
+		defer ast.destroy(got)
+
+		if !ok {
+			log.errorf("parse_expr(%w) failed", test.src)
+		}
+
+		gots := ast.print_schema_to_string(got)
+		defer delete(gots)
+
+		gots = strings.trim_space(gots)
+
+		want := test.want
+		if gots != want {
+			log.errorf("parse_expr(%w):\nhave: %v\nwant: %v", test.src, gots, want)
+			continue
+		}
+
+		log.debugf("OK!")
 	}
 }
 
@@ -376,34 +630,4 @@ test_parse_def_simple_var_init :: proc(t: ^testing.T) {
 	defer delete(res)
 
 	testing.expect_value(t, res, "myvar 1, 2, 3, 4, abc;\n")
-}
-
-@(test)
-test_parse :: proc(t: ^testing.T) {
-	if true { return }
-
-	SRC :: string(#load("testdata/simple.b"))
-
-	src := make_source(SRC)
-	defer destroy_source(src)
-
-	res, errs := parse(SRC)
-
-	defer {
-		destroy_defs(res)
-		delete(errs)
-	}
-
-	sb: strings.Builder
-	w := strings.to_stream(&sb)
-	for err in errs {
-		log.errorf("error: %w", err)
-		pretty_print_error(w, src, err)
-	}
-
-	log.info(strings.to_string(sb))
-
-	for res in res {
-		log.infof("---\n%w", res)
-	}
 }

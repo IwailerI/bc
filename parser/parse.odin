@@ -1,6 +1,5 @@
 package parser
 
-import "core:log"
 import "core:strings"
 
 import "ast"

@@ -60,6 +60,7 @@ destroy_node :: proc(node: ^Node) {
 		for arg in v.args {
 			destroy(arg)
 		}
+		delete(v.args)
 	case ^ConditionalExpr:
 		destroy(v.cond)
 		destroy(v.then_val)
@@ -80,10 +81,13 @@ destroy_node :: proc(node: ^Node) {
 		for val in v.args {
 			destroy(val)
 		}
+		delete(v.args)
 		destroy(v.body)
-	case ^CompoundStmt: for child in v.body {
-				destroy(child)
-			}
+	case ^CompoundStmt:
+		for child in v.body {
+			destroy(child)
+		}
+		delete(v.body)
 	case ^IfStmt:
 		destroy(v.cond)
 		destroy(v.then_stmt)
@@ -97,12 +101,16 @@ destroy_node :: proc(node: ^Node) {
 	case ^ReturnStmt: destroy(v.val)
 	case ^ImplicitStmt: destroy(v.val)
 	case ^LabelStmt: destroy(v.label)
-	case ^AutoDeclStmt: for d in v.decls {
-				destroy(d)
-			}
-	case ^ExternDeclStmt: for d in v.decls {
-				destroy(d)
-			}
+	case ^AutoDeclStmt:
+		for d in v.decls {
+			destroy(d)
+		}
+		delete(v.decls)
+	case ^ExternDeclStmt:
+		for d in v.decls {
+			destroy(d)
+		}
+		delete(v.decls)
 	case ^Case:
 		destroy(v.val)
 		destroy(v.body)

@@ -47,7 +47,7 @@ print :: proc(w: io.Writer, node: ^Node, indent: int = 0) {
 		fmt.wprint(w, ";\n")
 
 	case ^FuncDef:
-		fmt.wprintf(w, "%s(")
+		fmt.wprintf(w, "%s(", c.name.name)
 
 		if len(c.args) > 0 {
 			fmt.wprintf(w, c.args[0].name)
@@ -142,7 +142,7 @@ print :: proc(w: io.Writer, node: ^Node, indent: int = 0) {
 		if c.op == .INDEX {
 			fmt.wprint(w, "[")
 			print(w, c.rhs, indent)
-			fmt.wprint(w, "]")
+			fmt.wprint(w, "])")
 		} else {
 			fmt.wprintf(w, " %s ", OP_STRING[c.op])
 			print(w, c.rhs, indent)
@@ -228,7 +228,7 @@ print :: proc(w: io.Writer, node: ^Node, indent: int = 0) {
 		}
 		fmt.wprint(w, ";\n")
 	case ^AutoDecl:
-		fmt.wprint(w, c.name)
+		fmt.wprint(w, c.name.name)
 		if c.size != nil {
 			fmt.wprintf(w, "[%d]", c.size.value)
 		}
@@ -349,7 +349,7 @@ print_scheme :: proc(w: io.Writer, node: ^Node) {
 		print_scheme(w, c.then_val)
 		fmt.wprintf(w, ", else_val=")
 		print_scheme(w, c.else_val)
-		fmt.wprintf(w, " )")
+		fmt.wprintf(w, ")")
 
 	case ^BinOpExpr:
 		fmt.wprintf(w, "BinOpExpr(op=%v, lhs=", c.op)
@@ -358,7 +358,7 @@ print_scheme :: proc(w: io.Writer, node: ^Node) {
 		print_scheme(w, c.rhs)
 		fmt.wprintf(w, ")")
 	case ^UnaryOpExpr:
-		fmt.wprintf(w, "UnaryOp(op=%v, val=", c.op)
+		fmt.wprintf(w, "UnaryOpExpr(op=%v, val=", c.op)
 		print_scheme(w, c.val)
 		fmt.wprintf(w, ")")
 
@@ -400,7 +400,7 @@ print_scheme :: proc(w: io.Writer, node: ^Node) {
 			fmt.wprintf(w, "ReturnStmt")
 			return
 		}
-		fmt.wprintf(w, "GotoStmt(")
+		fmt.wprintf(w, "ReturnStmt(")
 		print_scheme(w, c.val)
 		fmt.wprintf(w, ")")
 	case ^ImplicitStmt:
@@ -424,8 +424,10 @@ print_scheme :: proc(w: io.Writer, node: ^Node) {
 	case ^AutoDecl:
 		fmt.wprintf(w, "AutoDecl(name=")
 		print_scheme(w, c.name)
-		fmt.wprintf(w, ", size=")
-		print_scheme(w, c.size)
+		if c.size != nil {
+			fmt.wprintf(w, ", size=")
+			print_scheme(w, c.size)
+		}
 		fmt.wprintf(w, ")")
 	case ^ExternDeclStmt:
 		fmt.wprintf(w, "ExternDeclStmt([")
