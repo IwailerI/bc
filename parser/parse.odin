@@ -133,25 +133,9 @@ take_token :: proc(s: ^ParserState, want := tokenizer.Kind.INVALID) -> (tokenize
 
 @(private)
 parse_name :: proc(s: ^ParserState) -> (expr: ^ast.NameExpr, ok: bool) {
-	valid_ident :: proc(s: string) -> bool {
-		if s == "" { return false }
-		switch s[0] {
-		case 'a' ..= 'z', 'A' ..= 'Z', '_':
-		case: return false
-		}
-
-		for i in 1 ..< len(s) {
-			switch s[i] {
-			case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_':
-			case: return false
-			}
-		}
-
-		return true
-	}
 
 	t := take_token(s, .IDENT) or_return
-	if !valid_ident(t.text) {
+	if !is_valid_ident(t.text) {
 		push_error(s, BadTokenError{t, .BAD_IDENTIFIER})
 		return nil, false
 	}
@@ -331,4 +315,24 @@ discard_up_to :: proc(s: ^ParserState, want: tokenizer.Kind) {
 			break
 		}
 	}
+}
+
+is_valid_ident :: proc(s: string) -> bool {
+	switch s {
+	case "", "if", "else", "while", "switch", "case", "goto", "return", "extrn", "auto": return false
+	}
+
+	switch s[0] {
+	case 'a' ..= 'z', 'A' ..= 'Z', '_':
+	case: return false
+	}
+
+	for i in 1 ..< len(s) {
+		switch s[i] {
+		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '_':
+		case: return false
+		}
+	}
+
+	return true
 }

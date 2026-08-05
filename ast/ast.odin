@@ -39,6 +39,11 @@ AnyNode :: union #shared_nil {
 Expr :: struct {
 	using node:    Node,
 	concrete_expr: AnyExpr,
+	state:         bit_set[ExprState],
+}
+
+ExprState :: enum {
+	LVALUE,
 }
 
 AnyExpr :: union #shared_nil {
