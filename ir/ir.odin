@@ -1,0 +1,138 @@
+package ir
+
+Word :: u64
+
+TranslationUnit :: struct {
+	data:     []DataDef,
+	external: []ExternalDef,
+	funcs:    []FuncDef,
+}
+
+// DataDef is a definition a global mutable array.
+// id - global temporary containing address of the first element.
+// data - actual data.
+// max(size, len(data)) is allocated, trailing elements are zeroes out.
+DataDef :: struct {
+	id:   Global,
+	size: uint,
+	data: []DataElem, //[len(data):size] is zero initialized, data may be longer than size
+}
+
+DataElem :: union {
+	Word,
+	Global,
+}
+
+ExternalDef :: struct {
+	id:   Global,
+	name: string,
+}
+
+FuncDef :: struct {
+	id:     Global,
+	args:   []Local,
+	locals: []StackAlloc,
+	blocks: []Block,
+}
+
+StackAlloc :: struct {
+	id:   Local, // temporary with given id contains pointer to data
+	size: uint,
+}
+
+Block :: struct {
+	label:  Label,
+	data:   []Instr,
+	action: BlockAction,
+}
+
+BlockAction :: union {
+	// nil = fall through
+	ActionJump,
+	ActionReturn,
+	ActionCond,
+}
+
+ActionJump :: distinct Label
+ActionReturn :: distinct Operand
+ActionCond :: struct {
+	cond:           Operand,
+	non_zero_block: Label,
+	zero_block:     Label,
+}
+
+Instr :: union {
+	Instr2,
+	Instr1,
+	Load,
+	Store,
+	Call,
+}
+
+Instr2 :: struct {
+	dst: Local,
+	lhs: Operand,
+	rhs: Operand,
+	op:  BinOp,
+}
+
+BinOp :: enum {
+	ADD,
+	SUB,
+	MUL,
+	DIV,
+	MOD,
+	SHIFT_L,
+	SHIFT_R,
+	LT,
+	LE,
+	GT,
+	GE,
+	EQ,
+	NEQ,
+	AND,
+	OR,
+}
+
+Instr1 :: struct {
+	dst: Operand,
+	val: Local,
+	op:  UnaryOp,
+}
+
+UnaryOp :: enum {
+	COPY,
+	NEG,
+	// !x is x == 0
+}
+
+Load :: struct {
+	addr: Operand,
+	dst:  Local,
+}
+
+Store :: struct {
+	addr: Operand,
+	val:  Operand,
+}
+
+Call :: struct {
+	dst:  Local,
+	f:    Operand,
+	args: []Operand,
+}
+
+Operand :: union {
+	Word, // immediate
+	Local,
+	Global,
+}
+
+// ID of a local temporary.
+Local :: distinct int
+
+// ID of a global temporary, immutable.
+Global :: distinct int
+
+// ID of a label.
+Label :: distinct int
