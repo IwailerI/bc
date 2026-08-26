@@ -1,5 +1,5 @@
 #+private package
-package qbe
+package ir
 
 import "core:testing"
 

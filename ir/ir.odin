@@ -37,7 +37,7 @@ FuncDef :: struct {
 
 StackAlloc :: struct {
 	id:   Local, // temporary with given id contains pointer to data
-	size: uint,
+	size: uint, // # of words
 }
 
 Block :: struct {
@@ -67,6 +67,7 @@ Instr :: union {
 	Load,
 	Store,
 	Call,
+	Phi,
 }
 
 Instr2 :: struct {
@@ -95,8 +96,8 @@ BinOp :: enum {
 }
 
 Instr1 :: struct {
-	dst: Operand,
-	val: Local,
+	dst: Local,
+	val: Operand,
 	op:  UnaryOp,
 }
 
@@ -122,16 +123,23 @@ Call :: struct {
 	args: []Operand,
 }
 
+Phi :: struct {
+	dst:       Local,
+	label:     Label,
+	label_val: Operand,
+	other_val: Operand,
+}
+
 Operand :: union {
 	Word, // immediate
 	Local,
 	Global,
 }
 
-// ID of a local temporary.
+// ID of a local temporary. Local is immutable and statically assigned.
 Local :: distinct int
 
-// ID of a global temporary, immutable.
+// ID of a global temporary. Same semantics as locals.
 Global :: distinct int
 
 // ID of a label.
