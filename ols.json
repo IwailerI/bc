@@ -1,0 +1,19 @@
+{
+  "collections": [
+    {
+      "name": "src",
+      "path": "./src"
+    },
+    {
+      "name": "dep",
+      "path": "./dep"
+    }
+  ],
+  "enable_fake_methods": true,
+  "eanble_overload_resolution": true,
+  "enable_snippets": true,
+  "enable_checker_workspace_diagnostics": true,
+  "enable_auto_import": true,
+  "enable_comp_lit_signature_help": true,
+  "enable_code_action_invert_if": true
+}
