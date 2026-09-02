@@ -134,13 +134,71 @@ test_lifetimes :: proc(t: ^testing.T) {
 	}
 	compute_pred(blocks)
 
+	defer {
+		for _, val in blocks {
+			delete(val.pred)
+			free(val)
+		}
+		delete(blocks)
+	}
+
 	res := compute_lifetimes(def, blocks)
+	defer {
+		for _, val in res {
+			delete(val)
+		}
+		delete(res)
+	}
 
 	sb: strings.Builder
 	wprint_func(strings.to_stream(&sb), def, res)
 
-	log.debug("\n", strings.to_string(sb))
+	WANT :: `func $2(%5, %6):
+	stack %5[1]
+	stack %6[1]
+	stack %7[1]
+@14:
+	%8 = LOAD %5
+	%9 = LOAD %6
+	%10 = %8 DIV %9
+	 ; %8 dies
+	 ; %9 dies
+	%7 STORE %10
+	cond %10 nz=@12 z=@27
+	 ; %10 dies (after block action)
+@12:
+	%11 = LOAD $2
+	%12 = LOAD %7
+	 ; %7 dies
+	%13 = LOAD %6
+	%0 = CALL %11(%12, %13)
+	 ; %11 dies
+	 ; %12 dies
+	 ; %13 dies
+	jmp @27
+@27:
+	 ; %7 dies
+	 ; %11 dies
+	 ; %12 dies
+	 ; %13 dies
+	%14 = LOAD $3
+	%15 = LOAD %5
+	 ; %5 dies
+	%16 = LOAD %6
+	 ; %6 dies
+	%17 = %15 MOD %16
+	 ; %15 dies
+	 ; %16 dies
+	%18 = %17 ADD 48
+	 ; %17 dies
+	%0 = CALL %14(%18)
+	 ; %14 dies
+	 ; %18 dies
+	ret
+`
 
+	log.debugf("%s", strings.to_string(sb))
+	strings.builder_destroy(&sb)
 }
 
 wprint_func :: proc(w: io.Writer, f: ir.FuncDef, lifetimes: map[ir.Label][]LifetimeEnd) {
@@ -177,7 +235,7 @@ wprint_block :: proc(w: io.Writer, b: ir.Block, lifetimes: []LifetimeEnd) {
 		ir.wprint_instr(w, instr)
 	}
 
-	for ; l_idx < len(lifetimes); l_idx += 1 {
+	for ; l_idx < len(lifetimes) && lifetimes[l_idx].instr_idx == len(b.data); l_idx += 1 {
 		fmt.wprintfln(w, "\t ; %%%d dies", lifetimes[l_idx].local)
 	}
 
@@ -197,5 +255,12 @@ wprint_block :: proc(w: io.Writer, b: ir.Block, lifetimes: []LifetimeEnd) {
 	case nil:
 	// noop
 	case: fmt.wprintfln(w, "\t<invalid block>")
+	}
+
+	for ; l_idx < len(lifetimes) && lifetimes[l_idx].instr_idx < INSTR_INDEX_BLOCK_ACTION; l_idx += 1 {
+		fmt.wprintfln(w, "\t ; %%%d dies (instr=%d)", lifetimes[l_idx].local, lifetimes[l_idx].instr_idx)
+	}
+	for ; l_idx < len(lifetimes); l_idx += 1 {
+		fmt.wprintfln(w, "\t ; %%%d dies (after block action)", lifetimes[l_idx].local)
 	}
 }

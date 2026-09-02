@@ -3,7 +3,6 @@ package x86
 
 import "core:container/queue"
 import "core:io"
-import "core:log"
 import "core:slice"
 import "dep:rexcode/isa/x86"
 
@@ -30,13 +29,6 @@ compile_func :: proc(dst: ^[dynamic]x86.Instruction, f: ir.FuncDef) {
 		}
 	}
 
-}
-
-StackSlot :: int
-
-Slot :: union {
-	x86.GPR64,
-	StackSlot,
 }
 
 LocalData :: struct {
@@ -155,13 +147,17 @@ compute_pred :: proc(blocks: map[ir.Label]^BlockData) {
 	}
 }
 
+INSTR_INDEX_BLOCK_ACTION: int : 1 << (size_of(int) * 8 - 1) - 1
+
 LifetimeEnd :: struct {
 	instr_idx: int,
 	local:     ir.Local,
 }
 
+Lifetimes :: map[ir.Label][]LifetimeEnd
+
 // each block must have pred filled by now
-compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> map[ir.Label][]LifetimeEnd {
+compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> Lifetimes {
 	condensed, component_of := condense_block_graph(blocks)
 	defer {
 		delete(component_of)
@@ -171,8 +167,6 @@ compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> map[ir.Label][]L
 		}
 		delete(condensed)
 	}
-
-	log.debugf("condensed: %#w\n\ncomponent of: %#w", condensed, component_of)
 
 	local_required :: proc(live_locals: ^map[ir.Local]struct{}, op: ir.Operand) {
 		if local, ok := op.(ir.Local); ok {
@@ -221,6 +215,7 @@ compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> map[ir.Label][]L
 			}
 		}
 	}
+
 	ProcesedState :: enum {
 		UNSEEN,
 		QUEUED,
@@ -266,7 +261,7 @@ compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> map[ir.Label][]L
 				if c == idx {
 					continue
 				}
-				condensed_pred[c][idx] = {}
+				condensed_pred[idx][c] = {}
 			}
 		}
 	}
@@ -302,26 +297,21 @@ compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> map[ir.Label][]L
 		delete(comp_dep_locals)
 	}
 
-	log.debug(condensed_pred)
-
 	for queue.len(q) > 0 {
 		idx := queue.pop_back(&q)
 		comp := condensed[idx]
 
 		visited[idx] = .PROCESSED
 
-		log.debugf("pred len of %d = %v", comp[0].label, condensed[idx])
 		for pred_idx in condensed_pred[idx] {
 			assert(pred_idx != idx)
-			log.debugf("%d <- %d", condensed[idx][0].label, condensed[pred_idx][0].label)
+
 			dst := &comp_dep_locals[pred_idx]
 			for t in comp_live_locals[idx] {
 				dst[t] = {}
-				log.debugf("write %d to [%d]", t, pred_idx)
 			}
 			for t in comp_dep_locals[idx] {
 				dst[t] = {}
-				log.debugf("write %d to [%d]", t, pred_idx)
 			}
 
 			if visited[pred_idx] == .UNSEEN &&
@@ -370,15 +360,6 @@ compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> map[ir.Label][]L
 
 		comp := component_of[block.label]
 
-		log.debugf("block @%d ---", block.label)
-
-		for local in comp_live_locals[comp] {
-			log.debugf("live: %%%d", local)
-		}
-		for local in comp_dep_locals[comp] {
-			log.debugf("dep: %%%d", local)
-		}
-
 		clear(&locals_to_clean)
 		for local in comp_live_locals[comp] {
 			if local in comp_dep_locals[comp] {
@@ -388,14 +369,14 @@ compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> map[ir.Label][]L
 			append(&locals_to_clean, local)
 		}
 
-		v := solve_linear_lifetimes(block.data, locals_to_clean[:])
+		v := solve_linear_lifetimes(block.data, block.action, locals_to_clean[:])
 		res[block.label] = v
 	}
 
 	return res
 }
 
-solve_linear_lifetimes :: proc(instrs: []ir.Instr, locals: []ir.Local) -> []LifetimeEnd {
+solve_linear_lifetimes :: proc(instrs: []ir.Instr, action: ir.BlockAction, locals: []ir.Local) -> []LifetimeEnd {
 	last_use: map[ir.Local]int
 	defer delete(last_use)
 
@@ -421,15 +402,39 @@ solve_linear_lifetimes :: proc(instrs: []ir.Instr, locals: []ir.Local) -> []Life
 		}
 	}
 
+	switch action in action {
+	case ir.ActionJump:
+	case ir.ActionReturn: last_use[action.(ir.Local) or_else -1] = INSTR_INDEX_BLOCK_ACTION
+	case ir.ActionCond: last_use[action.cond.(ir.Local) or_else -1] = INSTR_INDEX_BLOCK_ACTION
+	}
+
 	res: [dynamic]LifetimeEnd = make([dynamic]LifetimeEnd, 0, len(locals))
 	for local in locals {
 		append(&res, LifetimeEnd{instr_idx = last_use[local], local = local})
 	}
 
 	less :: proc(lhs, rhs: LifetimeEnd) -> bool {
-		return lhs.instr_idx < rhs.instr_idx
+		if lhs.instr_idx != rhs.instr_idx {
+			return lhs.instr_idx < rhs.instr_idx
+		}
+		return lhs.local < rhs.local
 	}
 	slice.sort_by(res[:], less)
 
 	return res[:]
+}
+
+// each block must have pred filled by now
+compute_interference :: proc(
+	f: ir.FuncDef,
+	blocks: BlockGraph,
+	lifetimes: Lifetimes,
+	components: [][]^BlockData,
+	component_of: map[ir.Label]int,
+) {
+	pair :: proc(lhs, rhs: ir.Local) -> [2]ir.Local {
+		return {min(lhs, rhs), max(lhs, rhs)}
+	}
+
+	interference: map[[2]ir.Local]struct{}
 }
