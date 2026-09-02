@@ -1,0 +1,435 @@
+#+private
+package x86
+
+import "core:container/queue"
+import "core:io"
+import "core:log"
+import "core:slice"
+import "dep:rexcode/isa/x86"
+
+import "src:ir"
+
+aaaa :: proc(w: io.Writer, tu: ir.TranslationUnit) {
+
+}
+
+compile :: proc(dst: ^[dynamic]x86.Instruction, tu: ir.TranslationUnit) {
+}
+
+compile_func :: proc(dst: ^[dynamic]x86.Instruction, f: ir.FuncDef) {
+	for block in f.blocks {
+		for instr in block.data {
+			switch instr in instr {
+			case ir.Instr2:
+			case ir.Instr1:
+			case ir.Load:
+			case ir.Store:
+			case ir.Call:
+			case ir.Phi:
+			}
+		}
+	}
+
+}
+
+StackSlot :: int
+
+Slot :: union {
+	x86.GPR64,
+	StackSlot,
+}
+
+LocalData :: struct {
+	slot: Slot,
+}
+
+BlockData :: struct {
+	using block: ir.Block,
+	pred:        map[ir.Label]struct{},
+}
+
+BlockGraph :: map[ir.Label]^BlockData
+
+condense_block_graph :: proc(blocks: BlockGraph) -> ([][]^BlockData, map[ir.Label]int) {
+	fwd_children :: proc(b: BlockData, dst: ^[dynamic]ir.Label) {
+		switch action in b.action {
+		case ir.ActionJump: append(dst, ir.Label(action))
+		case ir.ActionCond: append(dst, action.non_zero_block, action.zero_block)
+		case ir.ActionReturn:
+		}
+	}
+
+	bwd_children :: proc(b: BlockData, dst: ^[dynamic]ir.Label) {
+		reserve(dst, len(b.pred))
+		for pred in b.pred {
+			append(dst, pred)
+		}
+	}
+
+	DFSState :: struct {
+		dst:      ^[dynamic]^BlockData,
+		blocks:   BlockGraph,
+		visited:  ^map[ir.Label]struct{},
+		children: proc(block: BlockData, dst: ^[dynamic]ir.Label),
+	}
+
+	dfs :: proc(s: DFSState, block: ^BlockData) {
+		s.visited[block.label] = {}
+
+		children: [dynamic]ir.Label
+		defer delete(children)
+
+		s.children(block^, &children)
+
+		for child in children {
+			if child in s.visited {
+				continue
+			}
+
+			dfs(s, s.blocks[child])
+		}
+
+		append(s.dst, block)
+	}
+
+	order: [dynamic]^BlockData
+	defer delete(order)
+
+	visited: map[ir.Label]struct{}
+	defer delete(visited)
+
+	s := DFSState {
+		dst      = &order,
+		blocks   = blocks,
+		visited  = &visited,
+		children = fwd_children,
+	}
+
+	for _, block in blocks {
+		if block.label in visited {
+			continue
+		}
+
+		dfs(s, block)
+	}
+
+	clear(&visited)
+	res: [dynamic][]^BlockData
+	idx: map[ir.Label]int
+
+	#reverse for block in order {
+		if block.label in visited {
+			continue
+		}
+
+		comp: [dynamic]^BlockData
+
+		s := DFSState {
+			dst      = &comp,
+			blocks   = blocks,
+			visited  = &visited,
+			children = bwd_children,
+		}
+
+		dfs(s, block)
+
+		append(&res, comp[:])
+
+		for n in comp {
+			idx[n.label] = len(res) - 1
+		}
+	}
+
+	return res[:], idx
+}
+
+compute_pred :: proc(blocks: map[ir.Label]^BlockData) {
+	for _, block in blocks {
+		switch action in block.action {
+		case ir.ActionJump: blocks[ir.Label(action)].pred[block.label] = {}
+		case ir.ActionReturn:
+		case ir.ActionCond:
+			blocks[action.non_zero_block].pred[block.label] = {}
+			blocks[action.zero_block].pred[block.label] = {}
+		}
+	}
+}
+
+LifetimeEnd :: struct {
+	instr_idx: int,
+	local:     ir.Local,
+}
+
+// each block must have pred filled by now
+compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> map[ir.Label][]LifetimeEnd {
+	condensed, component_of := condense_block_graph(blocks)
+	defer {
+		delete(component_of)
+
+		for s in condensed {
+			delete(s)
+		}
+		delete(condensed)
+	}
+
+	log.debugf("condensed: %#w\n\ncomponent of: %#w", condensed, component_of)
+
+	local_required :: proc(live_locals: ^map[ir.Local]struct{}, op: ir.Operand) {
+		if local, ok := op.(ir.Local); ok {
+			live_locals[local] = {}
+		}
+	}
+
+	comp_live_locals: [dynamic]map[ir.Local]struct{}
+	defer {
+		for v in comp_live_locals {
+			delete(v)
+		}
+		delete(comp_live_locals)
+	}
+
+	for comp in condensed {
+		live: map[ir.Local]struct{}
+		defer append(&comp_live_locals, live)
+
+		for block in comp {
+			for instr in block.data {
+				switch instr in instr {
+				case ir.Instr2:
+					local_required(&live, instr.lhs)
+					local_required(&live, instr.rhs)
+				case ir.Instr1: local_required(&live, instr.val)
+				case ir.Load: local_required(&live, instr.addr)
+				case ir.Store:
+					local_required(&live, instr.addr)
+					local_required(&live, instr.val)
+				case ir.Call:
+					local_required(&live, instr.f)
+					for arg in instr.args {
+						local_required(&live, arg)
+					}
+				case ir.Phi:
+					local_required(&live, instr.label_val)
+					local_required(&live, instr.other_val)
+				}
+			}
+
+			switch action in block.action {
+			case ir.ActionJump:
+			case ir.ActionReturn: local_required(&live, ir.Operand(action))
+			case ir.ActionCond: local_required(&live, action.cond)
+			}
+		}
+	}
+	ProcesedState :: enum {
+		UNSEEN,
+		QUEUED,
+		PROCESSED,
+	}
+
+	has_unprocessed_dependencies :: proc(
+		blocks: []^BlockData,
+		visited: []Visited,
+		component_of: map[ir.Label]int,
+	) -> bool {
+		for block in blocks {
+			deps: []ir.Label
+			switch action in block.action {
+			case ir.ActionJump: deps = {ir.Label(action)}
+			case ir.ActionReturn: deps = {}
+			case ir.ActionCond: deps = {action.non_zero_block, action.zero_block}
+			}
+
+			for dep in deps {
+				idx := component_of[dep]
+				if visited[idx] != .PROCESSED {
+					return true
+				}
+			}
+		}
+
+		return false
+	}
+
+	condensed_pred: []map[int]struct{} = make([dynamic]map[int]struct{}, len(condensed))[:]
+	defer {
+		for v in condensed_pred {
+			delete(v)
+		}
+		delete(condensed_pred)
+	}
+
+	for comp, idx in condensed {
+		for block in comp {
+			for pred in block.pred {
+				c := component_of[pred]
+				if c == idx {
+					continue
+				}
+				condensed_pred[c][idx] = {}
+			}
+		}
+	}
+
+	Visited :: enum u8 {
+		UNSEEN,
+		SEEN,
+		PROCESSED,
+	}
+	visited: []Visited = make([dynamic]Visited, len(condensed))[:]
+	defer delete(visited)
+
+	q: queue.Queue(int)
+	defer queue.destroy(&q)
+
+	queue.reserve(&q, len(condensed))
+
+	for comp, idx in condensed {
+		if has_unprocessed_dependencies(comp, visited, component_of) {
+			continue
+		}
+
+		queue.push(&q, idx)
+		visited[idx] = .SEEN
+	}
+
+	comp_dep_locals: []map[ir.Local]struct{} = make([dynamic]map[ir.Local]struct{}, len(condensed))[:]
+	defer {
+		for v in comp_dep_locals {
+			delete(v)
+		}
+
+		delete(comp_dep_locals)
+	}
+
+	log.debug(condensed_pred)
+
+	for queue.len(q) > 0 {
+		idx := queue.pop_back(&q)
+		comp := condensed[idx]
+
+		visited[idx] = .PROCESSED
+
+		log.debugf("pred len of %d = %v", comp[0].label, condensed[idx])
+		for pred_idx in condensed_pred[idx] {
+			assert(pred_idx != idx)
+			log.debugf("%d <- %d", condensed[idx][0].label, condensed[pred_idx][0].label)
+			dst := &comp_dep_locals[pred_idx]
+			for t in comp_live_locals[idx] {
+				dst[t] = {}
+				log.debugf("write %d to [%d]", t, pred_idx)
+			}
+			for t in comp_dep_locals[idx] {
+				dst[t] = {}
+				log.debugf("write %d to [%d]", t, pred_idx)
+			}
+
+			if visited[pred_idx] == .UNSEEN &&
+			   !has_unprocessed_dependencies(condensed[pred_idx], visited, component_of) {
+				visited[pred_idx] = .SEEN
+				queue.push(&q, pred_idx)
+			}
+		}
+
+	}
+
+	// state as of now:
+	// comp_dep_locals: per component, which locals are required in dependencies
+	// comp_live_locals: per component, which locals are required in this component
+	// thus:
+	// live - dep = locals that are last used in this block
+
+	// given fork A -> B, C
+	// B uses %x, A and C do not.
+	// we must insert '%x is freed' at the start of C to avoid leaking
+	// thus %x is 'live' in C even though it is not used there
+	//
+	// basically all that is live or dep in us should be live or dep in both children
+	for _, block in blocks {
+		a := block.action.(ir.ActionCond) or_continue
+
+		for tmp in comp_dep_locals[component_of[block.label]] {
+			if zcomp := component_of[a.zero_block];
+			   tmp not_in comp_dep_locals[zcomp] && tmp not_in comp_live_locals[zcomp] {
+				comp_live_locals[zcomp][tmp] = {}
+			}
+			if nzcomp := component_of[a.non_zero_block];
+			   tmp not_in comp_dep_locals[nzcomp] && tmp not_in comp_live_locals[nzcomp] {
+				comp_live_locals[nzcomp][tmp] = {}
+			}
+		}
+	}
+
+	locals_to_clean: [dynamic]ir.Local
+	defer delete(locals_to_clean)
+
+	res: map[ir.Label][]LifetimeEnd
+
+	for _, block in blocks {
+		clear(&locals_to_clean)
+
+		comp := component_of[block.label]
+
+		log.debugf("block @%d ---", block.label)
+
+		for local in comp_live_locals[comp] {
+			log.debugf("live: %%%d", local)
+		}
+		for local in comp_dep_locals[comp] {
+			log.debugf("dep: %%%d", local)
+		}
+
+		clear(&locals_to_clean)
+		for local in comp_live_locals[comp] {
+			if local in comp_dep_locals[comp] {
+				continue
+			}
+
+			append(&locals_to_clean, local)
+		}
+
+		v := solve_linear_lifetimes(block.data, locals_to_clean[:])
+		res[block.label] = v
+	}
+
+	return res
+}
+
+solve_linear_lifetimes :: proc(instrs: []ir.Instr, locals: []ir.Local) -> []LifetimeEnd {
+	last_use: map[ir.Local]int
+	defer delete(last_use)
+
+	for instr, idx in instrs {
+		idx := idx + 1
+		switch instr in instr {
+		case ir.Instr2:
+			last_use[instr.lhs.(ir.Local) or_else -1] = idx
+			last_use[instr.rhs.(ir.Local) or_else -1] = idx
+		case ir.Instr1: last_use[instr.val.(ir.Local) or_else -1] = idx
+		case ir.Load: last_use[instr.addr.(ir.Local) or_else -1] = idx
+		case ir.Store:
+			last_use[instr.addr.(ir.Local) or_else -1] = idx
+			last_use[instr.val.(ir.Local) or_else -1] = idx
+		case ir.Call:
+			last_use[instr.f.(ir.Local) or_else -1] = idx
+			for arg in instr.args {
+				last_use[arg.(ir.Local) or_else -1] = idx
+			}
+		case ir.Phi:
+			last_use[instr.label_val.(ir.Local) or_else -1] = idx
+			last_use[instr.other_val.(ir.Local) or_else -1] = idx
+		}
+	}
+
+	res: [dynamic]LifetimeEnd = make([dynamic]LifetimeEnd, 0, len(locals))
+	for local in locals {
+		append(&res, LifetimeEnd{instr_idx = last_use[local], local = local})
+	}
+
+	less :: proc(lhs, rhs: LifetimeEnd) -> bool {
+		return lhs.instr_idx < rhs.instr_idx
+	}
+	slice.sort_by(res[:], less)
+
+	return res[:]
+}
