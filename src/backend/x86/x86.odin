@@ -3,6 +3,7 @@ package x86
 
 import "core:container/queue"
 import "core:io"
+import "core:log"
 import "core:slice"
 import "dep:rexcode/isa/x86"
 
@@ -329,7 +330,18 @@ compute_lifetimes :: proc(f: ir.FuncDef, blocks: BlockGraph) -> Lifetimes {
 	// thus:
 	// live - dep = locals that are last used in this block
 
-	// given fork A -> B, C
+	// given fork:
+	//
+	// @A:
+	//   jump to @B or @C
+	// @B:
+	//   use %x
+	//   ; x dies
+	//   jump somewhere
+	// @C:
+	//   ; x dies
+	//   jump somewhere
+	//
 	// B uses %x, A and C do not.
 	// we must insert '%x is freed' at the start of C to avoid leaking
 	// thus %x is 'live' in C even though it is not used there
@@ -453,28 +465,35 @@ compute_interference :: proc(f: ir.FuncDef, blocks: BlockGraph, lifetimes: Lifet
 		block: ^BlockData,
 		instr_idx: int,
 	) {
-		add_interference :: proc(interference: ^map[[2]ir.Local]struct{}, local: ir.Local, instr: ir.Instr) {
-
+		add_interference :: proc(
+			interference: ^map[[2]ir.Local]struct{},
+			local: ir.Local,
+			instr: ir.Instr,
+			dst := true,
+		) {
+			log.debugf("instr = %w", instr)
 			switch instr in instr {
 			case ir.Instr2:
-				interferes(interference, local, instr.dst)
+				if dst { interferes(interference, local, instr.dst) }
 				interferes(interference, local, instr.lhs.(ir.Local) or_else -1)
 				interferes(interference, local, instr.rhs.(ir.Local) or_else -1)
 			case ir.Instr1:
-				interferes(interference, local, instr.dst)
+				if dst { interferes(interference, local, instr.dst) }
 				interferes(interference, local, instr.val.(ir.Local) or_else -1)
 			case ir.Load:
-				interferes(interference, local, instr.dst)
+				if dst { interferes(interference, local, instr.dst) }
 				interferes(interference, local, instr.addr.(ir.Local) or_else -1)
 			case ir.Store:
 				interferes(interference, local, instr.val.(ir.Local) or_else -1)
 				interferes(interference, local, instr.addr.(ir.Local) or_else -1)
 			case ir.Call:
+				if dst { interferes(interference, local, instr.dst) }
 				interferes(interference, local, instr.f.(ir.Local) or_else -1)
 				for arg in instr.args {
 					interferes(interference, local, arg.(ir.Local) or_else -1)
 				}
 			case ir.Phi:
+				if dst { interferes(interference, local, instr.dst) }
 				interferes(interference, local, instr.label_val.(ir.Local) or_else -1)
 				interferes(interference, local, instr.other_val.(ir.Local) or_else -1)
 			}
@@ -483,6 +502,7 @@ compute_interference :: proc(f: ir.FuncDef, blocks: BlockGraph, lifetimes: Lifet
 		i := block.data[instr_idx]
 		local: ir.Local
 
+		log.debugf("doing interference for instruction %w", i)
 		switch i in i {
 		case ir.Instr2: local = i.dst
 		case ir.Instr1: local = i.dst
@@ -493,6 +513,12 @@ compute_interference :: proc(f: ir.FuncDef, blocks: BlockGraph, lifetimes: Lifet
 		case: panic("invalid instruction")
 		}
 
+		if local <= 0 {
+			return
+		}
+
+		log.debugf("doing interference for %%%d (%d)", local, instr_idx)
+
 		{
 			lifetimes := lifetimes[block.label]
 			lidx := 0
@@ -501,12 +527,12 @@ compute_interference :: proc(f: ir.FuncDef, blocks: BlockGraph, lifetimes: Lifet
 				for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx <= idx; lidx += 1 {  }
 				for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx == idx + 1; lidx += 1 {
 					if lifetimes[lidx].local == local {
+						add_interference(interference, local, block.data[idx], dst = false)
 						return
 					}
 				}
 
-				add_interference(interference, local, block.data[instr_idx])
-
+				add_interference(interference, local, block.data[idx])
 			}
 
 			for ; lidx < len(lifetimes); lidx += 1 {
@@ -526,6 +552,7 @@ compute_interference :: proc(f: ir.FuncDef, blocks: BlockGraph, lifetimes: Lifet
 		// This allows automatic handling of loops.
 
 		q: queue.Queue(^BlockData)
+		defer queue.destroy(&q)
 		visited: map[ir.Label]struct{}
 		defer delete(visited)
 
@@ -536,6 +563,7 @@ compute_interference :: proc(f: ir.FuncDef, blocks: BlockGraph, lifetimes: Lifet
 
 		loop: for queue.len(q) > 0 {
 			block := queue.pop_front(&q)
+			log.debugf("block @%d", block.label)
 
 			lifetimes := lifetimes[block.label]
 			lidx := 0
@@ -550,11 +578,12 @@ compute_interference :: proc(f: ir.FuncDef, blocks: BlockGraph, lifetimes: Lifet
 				for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx <= idx; lidx += 1 {  }
 				for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx == idx + 1; lidx += 1 {
 					if lifetimes[lidx].local == local {
+						add_interference(interference, local, block.data[idx], dst = false)
 						continue loop
 					}
 				}
 
-				add_interference(interference, local, block.data[instr_idx])
+				add_interference(interference, local, block.data[idx])
 			}
 
 			for ; lidx < len(lifetimes); lidx += 1 {
@@ -579,8 +608,24 @@ compute_interference :: proc(f: ir.FuncDef, blocks: BlockGraph, lifetimes: Lifet
 	}
 
 	q: queue.Queue(^BlockData)
+	defer queue.destroy(&q)
 
-	queue.push(&q, blocks[f.blocks[0].label])
+	argBlockData: [dynamic]ir.Instr = make([dynamic]ir.Instr, 0, len(f.args))
+	defer delete(argBlockData)
+
+	for local in f.locals {
+		append(&argBlockData, ir.Instr1{dst = local.id, op = .COPY, val = ir.Word(0xfefefefe_fefefefe)})
+	}
+
+	argBlock := BlockData {
+		label  = ir.Label(-1),
+		data   = argBlockData[:],
+		action = ir.ActionJump(f.blocks[0].label),
+	}
+
+	log.debugf("%#w", argBlock)
+
+	queue.push(&q, &argBlock)
 
 	visited: map[ir.Label]struct{}
 	defer delete(visited)

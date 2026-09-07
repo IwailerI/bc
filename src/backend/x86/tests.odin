@@ -1,3 +1,4 @@
+#+feature dynamic-literals
 #+private file
 package x86
 
@@ -151,6 +152,8 @@ test_lifetimes :: proc(t: ^testing.T) {
 	}
 
 	sb: strings.Builder
+	defer strings.builder_destroy(&sb)
+
 	wprint_func(strings.to_stream(&sb), def, res)
 
 	WANT :: `func $2(%5, %6):
@@ -197,12 +200,70 @@ test_lifetimes :: proc(t: ^testing.T) {
 	ret
 `
 
-	log.debugf("%s", strings.to_string(sb))
-	strings.builder_destroy(&sb)
+	// @27 live: 14, 15, 16, 17, 18, 5, 6
+	//     dep:  {}
+
+	// @12 live: 11, 12, 13, 7, 6
+	//     dep:  5, 6, 14, 15, 16, 17, 18
+
+	// @14 live: 5, 6, 7, 8, 9, 10
+	//     dep:  5, 6, 7, 11, 12, 13, 14, 15, 16, 17, 18
+
+	got := strings.to_string(sb)
+
+	if WANT != got {
+		diff := line_diff(
+			got,
+			WANT,
+			prefix = "[  ",
+			prefix_missing = "[\x1b[32m+ ",
+			prefix_extra = "[\x1b[31m- ",
+			suffix = "\x1b[0m",
+		)
+		defer delete(diff)
+
+		log.errorf("Wrong result: required changes for correctness:\n%s", diff)
+	}
+
 }
 
 @(test)
 test_interference :: proc(t: ^testing.T) {
+	want_inter := map[[2]ir.Local]struct{} {
+		{5, 6} = {},
+		{5, 7} = {},
+		{5, 8} = {},
+		{5, 9} = {},
+		{5, 10} = {},
+		{5, 11} = {},
+		{5, 12} = {},
+		{5, 13} = {},
+		{5, 14} = {},
+		{6, 7} = {},
+		{6, 8} = {},
+		{6, 9} = {},
+		{6, 10} = {},
+		{6, 11} = {},
+		{6, 12} = {},
+		{6, 13} = {},
+		{6, 14} = {},
+		{6, 15} = {},
+		{7, 8} = {},
+		{7, 9} = {},
+		{7, 10} = {},
+		{7, 11} = {},
+		{8, 9} = {},
+		{11, 12} = {},
+		{11, 13} = {},
+		{12, 13} = {},
+		{14, 15} = {},
+		{14, 16} = {},
+		{14, 17} = {},
+		{14, 18} = {},
+		{15, 16} = {},
+	}
+	defer delete(want_inter)
+
 	// external $3 = "putchar"
 	//
 	// func $2(%5, %6): ; printnt(n, b)
@@ -221,9 +282,7 @@ test_interference :: proc(t: ^testing.T) {
 	// @12:
 	//     %11 = LOAD $2
 	//     %12 = LOAD %7
-	//     [dead: %7]
 	//     %13 = LOAD %6
-	//     [dead: %6]
 	//     _ = CALL %11(%12, %13)
 	//
 	// @27:
@@ -239,15 +298,6 @@ test_interference :: proc(t: ^testing.T) {
 		args   = {5, 6},
 		locals = {{id = 5, size = 1}, {id = 6, size = 1}, {id = 7, size = 1}},
 		blocks = {
-			{
-				label = 1,
-				data = {
-					ir.Instr1{dst = 5, op = .COPY, val = ir.Local(5)},
-					ir.Instr1{dst = 6, op = .COPY, val = ir.Local(6)},
-					ir.Instr1{dst = 7, op = .COPY, val = ir.Local(7)},
-				},
-				action = ir.ActionJump(14),
-			},
 			{
 				label = 14,
 				data = {
@@ -306,9 +356,24 @@ test_interference :: proc(t: ^testing.T) {
 	}
 
 	inter := compute_interference(def, blocks, lifetimes)
+	defer delete(inter)
 
+	log.debugf("computed interference:")
 	for key in inter {
 		log.debugf("%%%d <-> %%%d", key.x, key.y)
+	}
+
+	log.debugf("diff:")
+	for key in want_inter {
+		if key not_in inter {
+			log.errorf("%%%d <-> %%%d (missing)", key.x, key.y)
+		}
+	}
+
+	for key in inter {
+		if key not_in want_inter {
+			log.errorf("%%%d <-> %%%d (extra)", key.x, key.y)
+		}
 	}
 }
 
@@ -374,4 +439,92 @@ wprint_block :: proc(w: io.Writer, b: ir.Block, lifetimes: []LifetimeEnd) {
 	for ; l_idx < len(lifetimes); l_idx += 1 {
 		fmt.wprintfln(w, "\t ; %%%d dies (after block action)", lifetimes[l_idx].local)
 	}
+}
+
+line_diff :: proc(
+	got, want: string,
+	prefix := "  ",
+	prefix_missing := "+ ",
+	prefix_extra := "- ",
+	suffix := "",
+) -> string {
+	g := strings.split_lines(got)
+	w := strings.split_lines(want)
+	defer delete(g)
+	defer delete(w)
+
+	// LCS table. dp[i*(nw+1)+j] = LCS length of
+	// g[i:] and w[j:].
+	ng := len(g)
+	nw := len(w)
+	dp := make([]int, (ng + 1) * (nw + 1))
+	defer delete(dp)
+
+	for i := ng - 1; i >= 0; i -= 1 {
+		for j := nw - 1; j >= 0; j -= 1 {
+			if g[i] == w[j] {
+				dp[i * (nw + 1) + j] = 1 + dp[(i + 1) * (nw + 1) + (j + 1)]
+			} else {
+				a := dp[(i + 1) * (nw + 1) + j]
+				b := dp[i * (nw + 1) + (j + 1)]
+				if a > b {
+					dp[i * (nw + 1) + j] = a
+				} else {
+					dp[i * (nw + 1) + j] = b
+				}
+			}
+		}
+	}
+
+	sb := strings.builder_make()
+	defer strings.builder_destroy(&sb)
+
+	i, j := 0, 0
+	for i < ng && j < nw {
+		if g[i] == w[j] {
+			strings.write_string(&sb, prefix)
+			strings.write_string(&sb, g[i])
+			strings.write_string(&sb, suffix)
+			strings.write_byte(&sb, '\n')
+			i += 1
+			j += 1
+		} else {
+			// Prefer consuming from `got` on ties. This makes the
+			// output deterministic.
+			a := dp[(i + 1) * (nw + 1) + j]
+			b := dp[i * (nw + 1) + (j + 1)]
+
+			if a >= b {
+				strings.write_string(&sb, prefix_extra)
+				strings.write_string(&sb, g[i])
+				strings.write_string(&sb, suffix)
+				strings.write_byte(&sb, '\n')
+				i += 1
+			} else {
+				strings.write_string(&sb, prefix_missing)
+				strings.write_string(&sb, w[j])
+				strings.write_string(&sb, suffix)
+				strings.write_byte(&sb, '\n')
+				j += 1
+			}
+		}
+	}
+
+	for i < ng {
+		strings.write_string(&sb, prefix_extra)
+		strings.write_string(&sb, g[i])
+		strings.write_string(&sb, suffix)
+		strings.write_byte(&sb, '\n')
+		i += 1
+	}
+
+	for j < nw {
+		strings.write_string(&sb, prefix_missing)
+		strings.write_string(&sb, w[j])
+		strings.write_string(&sb, suffix)
+		strings.write_byte(&sb, '\n')
+		j += 1
+	}
+
+	return strings.to_string(sb)
 }
