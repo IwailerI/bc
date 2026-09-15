@@ -1,11 +1,13 @@
 #+private
 package x86
 
+import "core:container/queue"
 import "core:io"
-import "dep:rexcode/isa"
-import "dep:rexcode/isa/x86"
+import "core:rexcode/isa"
+import "core:rexcode/isa/x86"
 
 import "src:ir"
+import "src:ir/passes"
 
 aaaa :: proc(w: io.Writer, tu: ir.TranslationUnit) {
 
@@ -14,51 +16,170 @@ aaaa :: proc(w: io.Writer, tu: ir.TranslationUnit) {
 compile :: proc(dst: ^[dynamic]x86.Instruction, tu: ir.TranslationUnit) {
 }
 
-CompileState :: struct {
+FuncCompilerState :: struct {
+	func:   ir.FuncDef,
+	g:      passes.BlockGraph,
 	instr:  [dynamic]x86.Instruction,
 	labels: [dynamic]x86.Label_Definition,
+	regs:   map[ir.Local]Slot,
 }
 
-compile_func :: proc(s: ^CompileState, f: ir.FuncDef, regs: map[ir.Local]Slot) -> u32 {
+compile_func :: proc(s: ^FuncCompilerState) -> u32 {
 	func_label := isa.label(&s.labels, &s.instr)
 
-	// local_offset :  map[ir.Local]
+	// stack layout:
+	// ([] = 64 bit word)
+	//
+	// <high addresses>
+	// [caller provided return pointer] <- RSP points here
+	// [arg1]
+	// [arg2]
+	// ...
+	// [argN]
+	// [non arg local1]
+	// [non arg local2]
+	// <low addresses>
 
-	stack_size: uint = 0
+	// load arg offsets
+	// 	for arg, idx in f.args {
+	// 		emit_mov_stack(s, regs[arg], -(idx + 1))
+	// 	}
+	//
+	// 	// load local offset
+	//
+	// 	free_stack_offset := 1 + len(arg)
+	// 	for local in f.locals {
+	// 		if local.id <= 0 { continue }
+	// 		emit_mov_stack(s, regs[local.id], -free_stack_offset)
+	// 		free_stack_offset += local.size
+	// 	}
+	//
+	// 	q: queue.Queue(ir.Label)
+	// 	defer queue.destroy(&q)
+	//
+	// 	visited: map[ir.Label]struct{}
+	// 	defer delete(visited)
+	//
+	// 	queue.push(&q, f.blocks[0].label)
+	// 	visited[queue.front(&q)] = {}
+	//
+	// 	for queue.len(q) > 0 {
+	//
+	// 	}
+	//
+	// 	return func_label
+	// }
+	//
+	// BlockCompilerState :: struct {
+	// 	using func_state: ^FuncCompilerState,
+	// 	visited:          map[ir.Label]struct{},
+	// }
+	//
+	// compile_block :: proc(s: ^BlockCompilerState, label: ir.Label) {
+	// 	block := s.g.blocks[label]
+	// 	s.visited[label] = {}
+	//
+	// 	// compile current block
+	//
+	// 	for instr in block.data {
+	// 		compile_instr(s, instr)
+	// 	}
+	//
+	// 	// compile action
+	// 	switch a in block.action {
+	// 	case ir.ActionJump: if ir.Label(a) in s.visited {
+	// 				// emit jump instruction
+	// 			} else {
+	// 				compile_block(s, ir.Label(a))
+	// 			}
+	// 	case ir.ActionReturn:
+	// 	// compile return (leaft)
+	// 	case ir.ActionCond:
+	// 	// jump nz block2
+	// 	// [block1]
+	// 	// jump end
+	// 	// [block2]
+	// 	// end
+	// 	case: panic("invalid block action")
+	// 	}
+	//
+	// }
+	//
+	// OperandKind :: enum {
+	// 	IMM,
+	// 	LOCAL,
+	// 	GLOBAL,
+	// }
+	//
+	// compile_instr :: proc(s: ^BlockCompilerState, instr: ir.Instr) {
+	// 	switch instr in instr {
+	// 	case ir.Instr2: switch lhs in instr.lhs {
+	// 			case ir.Word:
+	// 			case ir.Local:
+	// 			case ir.Global:
+	// 			}
+	//
+	// 	case ir.Instr1:
+	// 	case ir.Load:
+	// 	case ir.Store:
+	// 	case ir.Call:
+	// 	case ir.Phi:
+	// 	}
+	// }
+	//
+	// OperandType :: enum u8 {
+	// 	GPR,
+	// 	STACK,
+	// 	GLOBAL,
+	// 	IMMEDIATE,
+	// }
+	//
+	// DestinationType :: enum u8 {
+	// 	GPR,
+	// 	STACK,
+	// }
+	//
+	// BinOpSpec :: bit_field u8 {
+	// 	dst: DestinationType | 1,
+	// 	rhs: OperandType     | 2,
+	// 	lhs: OperandType     | 2,
+	// }
+	//
+	// BIN_OP_VARIANTS :: 0b11111 + 1
+	//
+	// EmitBinOp :: proc(s: ^BlockCompilerState, dst: Slot, lhs, rhs: ir.Operand)
+	//
+	// compile_add :: proc(s: ^BlockCompilerState, dst: Slot, lhs, rhs: ir.Operand) {
+	//
+	// 	@(static)
+	// 	@(rodata)
+	// 	CASES := [Spec]int {
+	// 		// {.GPR, .GPR, .GPR} = 123,
+	// 	}
+	//
+	// 	// FIXME:
+	// 	// assuming both are local
+	// 	lhs := lhs.(ir.Local)
+	// 	rhs := rhs.(ir.Local)
+	//
+	// 	lslot := s.regs[lhs]
+	// 	rslot := s.regs[rhs]
 
-	for local in f.locals {
-		stack_size += local.size
-	}
-
-	max_slot: StackSlot = 0
-
-	for _, slot in regs {
-		s := slot.(StackSlot) or_continue
-		max_slot = max(max_slot, s)
-	}
-
-	for block in f.blocks {
-		for instr in block.data {
-			switch instr in instr {
-			case ir.Instr2:
-			case ir.Instr1:
-			case ir.Load:
-			case ir.Store:
-			case ir.Call:
-			case ir.Phi:
-			}
-		}
-	}
-
-	return func_label
+	unimplemented()
 }
 
-emit_mov_stack :: proc(s: ^CompileState, dst: Slot, offset: int) {
+emit_mov_stack :: proc(s: ^FuncCompilerState, dst: Slot, offset: int) {
 	switch dst in dst {
-
-	case x86.GPR64: x86.emit_mov_r64_m64(&s.instr, dst, x86.mem64(x86.mem_base_disp(x86.RSP, i32(offset) * 8)))
+	case x86.GPR64: x86.emit_mov(&s.instr, dst, x86.mem64(x86.mem_base_disp(x86.RSP, i32(offset) * 8)))
 	case StackSlot:
+	// x86.emit_mov(
+	// 		&s.instr,
+	// 		x86.mem64(x86.mem_base_disp(x86.RSP, i32(dst) * 8)),
+	// 		x86.mem64(x86.mem_base_disp(x86.RSP, i32(offset) * 8)),
+	// 	)
 	}
+
+	unimplemented()
 }
 
 /*

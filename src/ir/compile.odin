@@ -1,6 +1,8 @@
 #+private
 package ir
 
+// TODO: add a prelude to each function that zeroes out locals
+
 import "core:slice"
 import "core:strings"
 
@@ -536,7 +538,9 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 			case .NOT: // Not is a lie.
 					return compile_rvalue(
 						s,
-						ast.init(&ast.BinOpExpr{op = .EQ, lhs = data.val, rhs = ast.init(&ast.IntExpr{value = 0})}),
+						ast.init(
+							&ast.BinOpExpr{op = .EQ, lhs = data.val, rhs = ast.init_expr(&ast.IntExpr{value = 0})},
+						),
 					)
 
 			case .NEG:
@@ -548,14 +552,22 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 				return compile_lvalue(
 						s,
 						ast.init(
-							&ast.BinOpExpr{op = .ASSIGN_ADD, lhs = data.val, rhs = ast.init(&ast.IntExpr{value = 1})},
+							&ast.BinOpExpr {
+								op = .ASSIGN_ADD,
+								lhs = data.val,
+								rhs = ast.init_expr(&ast.IntExpr{value = 1}),
+							},
 						),
 					)
 			case .PRE_DEC:
 				return compile_lvalue(
 						s,
 						ast.init(
-							&ast.BinOpExpr{op = .ASSIGN_SUB, lhs = data.val, rhs = ast.init(&ast.IntExpr{value = 1})},
+							&ast.BinOpExpr {
+								op = .ASSIGN_SUB,
+								lhs = data.val,
+								rhs = ast.init_expr(&ast.IntExpr{value = 1}),
+							},
 						),
 					)
 			case .POST_INC:
@@ -667,7 +679,11 @@ compile_lvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 				return compile_lvalue(
 						s,
 						ast.init(
-							&ast.BinOpExpr{op = .ASSIGN_ADD, lhs = data.val, rhs = ast.init(&ast.IntExpr{value = 1})},
+							&ast.BinOpExpr {
+								op = .ASSIGN_ADD,
+								lhs = data.val,
+								rhs = ast.init_expr(&ast.IntExpr{value = 1}),
+							},
 						),
 					)
 
@@ -675,7 +691,11 @@ compile_lvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 				return compile_lvalue(
 						s,
 						ast.init(
-							&ast.BinOpExpr{op = .ASSIGN_SUB, lhs = data.val, rhs = ast.init(&ast.IntExpr{value = 1})},
+							&ast.BinOpExpr {
+								op = .ASSIGN_SUB,
+								lhs = data.val,
+								rhs = ast.init_expr(&ast.IntExpr{value = 1}),
+							},
 						),
 					)
 

@@ -3,10 +3,6 @@
     {
       "name": "src",
       "path": "./src"
-    },
-    {
-      "name": "dep",
-      "path": "./dep"
     }
   ],
   "enable_fake_methods": true,

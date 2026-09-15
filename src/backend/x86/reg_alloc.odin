@@ -1,11 +1,10 @@
 package x86
 
 import "core:container/queue"
+import "core:rexcode/isa/x86"
 
-import "dep:rexcode/isa/x86"
-
-import "src:/ir/passes"
 import "src:ir"
+import "src:ir/passes"
 
 StackSlot :: int
 
@@ -15,7 +14,23 @@ Slot :: union {
 }
 
 @(rodata)
-REG_SEQ := [?]x86.GPR64{.RAX, .RCX, .RDX, .RBX, .RBP, .RSI, .RDI, .R8, .R9, .R10, .R11, .R12, .R13, .R14}
+REG_SEQ := [?]x86.GPR64 {
+	// RAX, RDX reserved for division
+	// RCX reserved for bit shifts
+	// RSP reserved for stack pointer
+	.RSI,
+	.RBX,
+	.RBP,
+	.RDI,
+	.R8,
+	.R9,
+	.R10,
+	.R11,
+	.R12,
+	.R13,
+	.R14,
+	.R15,
+}
 
 RegState :: struct {
 	real:  bit_set[x86.GPR64],
