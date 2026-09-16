@@ -2,11 +2,9 @@ package gen
 
 import "core:fmt"
 import "core:io"
-import "core:log"
 import "core:mem"
 import "core:os"
 import "core:rexcode/isa/x86"
-import "core:slice"
 import "core:strings"
 
 import "src:ir"
@@ -45,17 +43,6 @@ main :: proc() {
 	}
 }
 
-/*
-   code that we want to generate per instruction
-
-   switch lhs type {
-		switch rhs type {
-			switch dst type {
-				// do the thing with possible optimizations
-			}
-		}
-   }
- */
 emit_table_bin_op :: proc(w: io.Writer, op_name: string, t: []Case) {
 
 	fmt.wprintfln(w, "emit_op_%s :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local){{", op_name)
