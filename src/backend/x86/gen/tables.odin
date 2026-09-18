@@ -9,14 +9,16 @@ ADD := CaseTable {
 
 	// General increment.
 	{
-		constr = {lhs_is(.GPR, .STACK), rhs_eq(1)},
+		lhs_is = {.GPR, .STACK},
+		constr = {rhs_eq(1)},
 		instr  = { 	//
 			instr(.MOV, .DST, .RHS32),
 			instr(.INC, .DST),
 		},
 	},
 	{
-		constr = {lhs_eq(1), rhs_is(.GPR, .STACK)},
+		rhs_is = {.GPR, .STACK},
+		constr = {lhs_eq(1)},
 		instr  = { 	//
 			instr(.MOV, .DST, .LHS32),
 			instr(.INC, .DST),
@@ -29,14 +31,16 @@ ADD := CaseTable {
 
 	// In-place add imm64, there is no ADD(r64, imm64)
 	{
-		constr = {lhs_eq(.DST), rhs_is(.IMM)},
+		rhs_is = {.IMM},
+		constr = {lhs_eq(.DST)},
 		instr  = { 	//
 			instr(.MOV, .RAX, .RHS),
 			instr(.ADD, .DST, .RAX),
 		},
 	},
 	{
-		constr = {lhs_is(.IMM), rhs_eq(.DST)},
+		lhs_is = {.IMM},
+		constr = {rhs_eq(.DST)},
 		instr  = { 	//
 			instr(.MOV, .RAX, .LHS),
 			instr(.ADD, .DST, .RAX),
@@ -45,23 +49,25 @@ ADD := CaseTable {
 
 	// In-place add general.
 	// add r64 *64 in-place
-	{constr = {lhs_eq(.DST), lhs_is(.GPR), rhs_is(.GPR, .STACK)}, instr = {instr(.ADD, .DST, .RHS)}},
-	{constr = {rhs_eq(.DST), rhs_is(.GPR), lhs_is(.GPR, .STACK)}, instr = {instr(.ADD, .DST, .LHS)}},
+	{lhs_is = {.GPR}, rhs_is = {.GPR, .STACK}, constr = {lhs_eq(.DST)}, instr = {instr(.ADD, .DST, .RHS)}},
+	{lhs_is = {.GPR, .STACK}, rhs_is = {.GPR}, constr = {rhs_eq(.DST)}, instr = {instr(.ADD, .DST, .LHS)}},
 
 	// add m64 r64
-	{constr = {lhs_eq(.DST), lhs_is(.STACK), rhs_is(.GPR)}, instr = {instr(.ADD, .DST, .RHS)}},
-	{constr = {rhs_eq(.DST), rhs_is(.STACK), lhs_is(.GPR)}, instr = {instr(.ADD, .DST, .LHS)}},
+	{lhs_is = {.STACK}, rhs_is = {.GPR}, constr = {lhs_eq(.DST)}, instr = {instr(.ADD, .DST, .RHS)}},
+	{lhs_is = {.GPR}, rhs_is = {.STACK}, constr = {rhs_eq(.DST)}, instr = {instr(.ADD, .DST, .LHS)}},
 
 	// move to register and add
 	{
-		constr = {dst_is(.GPR), lhs_is(.GPR, .STACK)},
+		lhs_is = {.GPR, .STACK},
+		dst_is = {.GPR},
 		instr  = { 	//
 			instr(.MOV, .DST, .RHS),
 			instr(.ADD, .DST, .LHS),
 		},
 	},
 	{
-		constr = {dst_is(.GPR), rhs_is(.GPR, .STACK)},
+		rhs_is = {.GPR, .STACK},
+		dst_is = {.GPR},
 		instr  = { 	//
 			instr(.MOV, .DST, .LHS),
 			instr(.ADD, .DST, .RHS),
@@ -70,14 +76,16 @@ ADD := CaseTable {
 
 	// move to register and add imm32
 	{
-		constr = {dst_is(.GPR), lhs_is_imm32()},
+		dst_is = {.GPR},
+		constr = {lhs_is_imm32()},
 		instr  = { 	//
 			instr(.MOV, .DST, .RHS),
 			instr(.ADD, .DST, .LHS32),
 		},
 	},
 	{
-		constr = {dst_is(.GPR), rhs_is_imm32()},
+		dst_is = {.GPR},
+		constr = {rhs_is_imm32()},
 		instr  = { 	//
 			instr(.MOV, .DST, .LHS),
 			instr(.ADD, .DST, .RHS32),
@@ -86,8 +94,9 @@ ADD := CaseTable {
 
 	// General cases.
 	{
-		constr = {not(lhs_is(.IMM)), not(rhs_is(.IMM))},
-		instr  = { 	//
+		lhs_is_not = {.IMM, .GLOBAL},
+		rhs_is_not = {.IMM, .GLOBAL},
+		instr      = { 	//
 			instr(.MOV, .RAX, .LHS),
 			instr(.ADD, .RAX, .RHS),
 			instr(.MOV, .DST, .RAX),

@@ -58,9 +58,6 @@ Constraint :: union {
 	NConstraint,
 }
 
-DstIsType :: distinct bit_set[DstType]
-LhsIsType :: distinct bit_set[OperandType]
-RhsIsType :: distinct bit_set[OperandType]
 LhsEq :: distinct Operand
 RhsEq :: distinct Operand
 LhsRange :: struct {
@@ -71,9 +68,6 @@ RhsRange :: distinct LhsRange
 
 Not :: distinct NConstraint
 NConstraint :: union {
-	DstIsType,
-	LhsIsType,
-	RhsIsType,
 	LhsEq,
 	RhsEq,
 	LhsRange,
@@ -81,31 +75,16 @@ NConstraint :: union {
 }
 
 Case :: struct {
-	constr: []Constraint,
-	instr:  []Instr,
+	lhs_is:     bit_set[OperandType],
+	rhs_is:     bit_set[OperandType],
+	dst_is:     bit_set[DstType],
+	lhs_is_not: bit_set[OperandType],
+	rhs_is_not: bit_set[OperandType],
+	dst_is_not: bit_set[DstType],
+	constr:     []Constraint,
+	instr:      []Instr,
 }
 
-dst_is :: proc "contextless" (ts: ..DstType) -> NConstraint {
-	res: bit_set[DstType]
-	for v in ts {
-		res |= {v}
-	}
-	return DstIsType(res)
-}
-lhs_is :: proc "contextless" (ts: ..OperandType) -> NConstraint {
-	res: bit_set[OperandType]
-	for v in ts {
-		res |= {v}
-	}
-	return LhsIsType(res)
-}
-rhs_is :: proc "contextless" (ts: ..OperandType) -> NConstraint {
-	res: bit_set[OperandType]
-	for v in ts {
-		res |= {v}
-	}
-	return RhsIsType(res)
-}
 lhs_eq :: proc "contextless" (v: Operand) -> NConstraint {
 	return LhsEq(v)
 }

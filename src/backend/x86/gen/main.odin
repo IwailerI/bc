@@ -5,6 +5,7 @@ import "core:io"
 import "core:mem"
 import "core:os"
 import "core:rexcode/isa/x86"
+import "core:slice"
 import "core:strings"
 
 import "src:ir"
@@ -114,8 +115,21 @@ emit_table_bin_op :: proc(w: io.Writer, op_name: string, t: []Case) {
 				}
 
 				outer: for c in t {
+					types_match :=
+						((c.lhs_is == {} || lhs in c.lhs_is) &&
+							(c.rhs_is == {} || rhs in c.rhs_is) &&
+							(c.dst_is == {} || dst in c.dst_is) &&
+							lhs not_in c.lhs_is_not &&
+							rhs not_in c.rhs_is_not &&
+							dst not_in c.dst_is_not)
+
+					if !types_match {
+						continue
+					}
+
 					strings.builder_reset(&sb)
 					for constr in c.constr {
+
 						possible, cond := is_possible(constr, lhs, rhs, dst)
 						if !possible {
 							continue outer
@@ -125,13 +139,15 @@ emit_table_bin_op :: proc(w: io.Writer, op_name: string, t: []Case) {
 					}
 
 					cond := strings.trim_left(strings.to_string(sb), " &")
-					if cond == "" {
-						cond = "true" // avoid multiple empty cases.
-					}
+
 					fmt.wprintfln(w, "case %s:", cond)
 
 					for instr in c.instr {
 						compile_instr(w, dst, lhs, rhs, instr)
+					}
+
+					if cond == "" {
+						break outer
 					}
 				}
 			}
@@ -192,9 +208,6 @@ is_possible :: proc(c: Constraint, lhs, rhs: OperandType, dst: DstType) -> (ok: 
 
 	switch nc in c {
 	case NConstraint: switch val in nc {
-			case DstIsType: return dst in val, ""
-			case LhsIsType: return lhs in val, ""
-			case RhsIsType: return rhs in val, ""
 			case LhsEq: return do_eq(Operand(val), lhs, "lhs", lhs, rhs, dst)
 			case RhsEq: return do_eq(Operand(val), rhs, "rhs", lhs, rhs, dst)
 			case LhsRange: return lhs == .IMM, fmt.aprintf(`&& in_range(lhs, %d, %d)`, val.min, val.max)
@@ -202,9 +215,6 @@ is_possible :: proc(c: Constraint, lhs, rhs: OperandType, dst: DstType) -> (ok: 
 			case: unreachable()
 			}
 	case Not: switch val in nc {
-			case DstIsType: return dst not_in val, ""
-			case LhsIsType: return lhs not_in val, ""
-			case RhsIsType: return rhs not_in val, ""
 			case LhsEq: return true, do_neq(Operand(val), lhs, "lhs", lhs, rhs, dst)
 			case RhsEq: return true, do_neq(Operand(val), rhs, "rhs", lhs, rhs, dst)
 			case LhsRange: return true, fmt.aprintf(`&& !in_range(lhs, %d, %d)`, val.min, val.max)
@@ -228,6 +238,9 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 		rhs_type: string
 		dst_type: string
 
+		lhs_global: bool
+		rhs_global: bool
+
 		lhs_ref: string
 		rhs_ref: string
 		dst_ref: string
@@ -237,9 +250,9 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			lhs_type = "imm64"
 			lhs_ref = "i64(lhs.(ir.Word))"
 		case .GLOBAL:
-			// TODO: lhs_ref with relocation and stuff
-			lhs_type = "m64"
-			lhs_ref = "{} /*<TODO>*/"
+			lhs_type = "global"
+			lhs_ref = "s.global_labels[lhs.(ir.Global)]"
+			lhs_global = true
 		case .STACK:
 			lhs_type = "m64"
 			lhs_ref = "x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.regs[lhs.(ir.Local)].(StackSlot) * 8)))"
@@ -253,9 +266,9 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			rhs_type = "imm64"
 			rhs_ref = "i64(rhs.(ir.Word))"
 		case .GLOBAL:
-			// TODO: rhs_ref with relocation and stuff
-			rhs_type = "m64"
-			rhs_ref = "{} /*<TODO>*/"
+			rhs_type = "global"
+			rhs_ref = "s.global_labels[rhs.(ir.Global)]"
+			rhs_global = true
 		case .STACK:
 			rhs_type = "m64"
 			rhs_ref = "x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.regs[rhs.(ir.Local)].(StackSlot) * 8)))"
@@ -273,6 +286,8 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			dst_ref = "x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.regs[dst].(StackSlot) * 8)))"
 		}
 
+		has_globals := false
+
 		param_types: [dynamic]string = make([dynamic]string, 0, len(i.ops))
 		arguments: [dynamic]string = make([dynamic]string, 0, len(i.ops))
 
@@ -281,11 +296,13 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			switch operand {
 			case .LHS:
 				s = lhs_type
+				has_globals |= lhs_global
 				append(&arguments, lhs_ref)
 			case .LHS32:
 				s = "imm32"
 				append(&arguments, fmt.aprintf("i32(%s)", lhs_ref))
 			case .RHS:
+				has_globals |= rhs_global
 				s = rhs_type
 				append(&arguments, rhs_ref)
 			case .RHS32:
@@ -316,10 +333,19 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 		params := strings.join(param_types[:], "_")
 		args := strings.join(arguments[:], ", ")
 
+		prefix := "x86."
+		if has_globals {
+			prefix = ""
+		}
+
 		if len(args) == 0 {
-			fmt.wprintfln(w, "\tx86.emit_%s(&s.instr)", x86.mnemonic_to_string(i.m, true))
+			fmt.wprintfln(w, "\t%semit_%s(&s.instr)", prefix, x86.mnemonic_to_string(i.m, true))
 		} else {
-			fmt.wprintfln(w, "\tx86.emit_%s_%s(&s.instr, %s)", x86.mnemonic_to_string(i.m, true), params, args)
+			fmt.wprintfln(w, "\t%semit_%s_%s(&s.instr, %s)", prefix, x86.mnemonic_to_string(i.m, true), params, args)
 		}
 	}
+}
+
+instr_eq :: proc(lhs, rhs: Instr) -> bool {
+	return lhs.m == rhs.m && slice.equal(lhs.ops, rhs.ops)
 }

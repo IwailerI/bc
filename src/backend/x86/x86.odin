@@ -17,11 +17,12 @@ compile :: proc(dst: ^[dynamic]x86.Instruction, tu: ir.TranslationUnit) {
 }
 
 FuncCompilerState :: struct {
-	func:   ir.FuncDef,
-	g:      passes.BlockGraph,
-	instr:  [dynamic]x86.Instruction,
-	labels: [dynamic]x86.Label_Definition,
-	regs:   map[ir.Local]Slot,
+	func:          ir.FuncDef,
+	global_labels: map[ir.Global]x86.Label_Definition,
+	g:             passes.BlockGraph,
+	instr:         [dynamic]x86.Instruction,
+	labels:        [dynamic]x86.Label_Definition,
+	regs:          map[ir.Local]Slot,
 }
 
 compile_func :: proc(s: ^FuncCompilerState) -> u32 {
