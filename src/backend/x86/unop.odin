@@ -1,0 +1,51 @@
+package x86
+
+import "core:rexcode/isa/x86"
+
+import "src:ir"
+
+emit_op_copy :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: ir.Local) {
+	switch dst in s.locals[dst] {
+	case x86.GPR64: emit_mov_to_gpr(s, val, dst)
+	case StackSlot: emit_mov_to_stack(s, val, dst)
+	}
+}
+
+emit_mov_to_stack :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: StackSlot) {
+	switch val in val {
+	case ir.Word:
+		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, i64(val))
+		x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+	case ir.Local: switch val in s.locals[val] {
+			case x86.GPR64:
+				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, val)
+				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+			case StackSlot:
+				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(val))
+				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+			}
+	case ir.Global:
+		emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[val])
+		x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+	}
+}
+
+emit_mov_to_gpr :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: x86.GPR64) {
+	switch val in val {
+	case ir.Word: x86.emit_mov(&s.instr_buf, dst, i64(val))
+	case ir.Local: switch val in s.locals[val] {
+			case x86.GPR64: x86.emit_mov(&s.instr_buf, dst, val)
+			case StackSlot: x86.emit_mov(&s.instr_buf, dst, stack_slot_mem(val))
+			}
+	case ir.Global: emit_mov_r64_global(&s.instr_buf, dst, s.globals[val])
+	}
+}
+
+emit_op_neg :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: ir.Local) {
+	emit_op_copy(s, val, dst)
+
+	switch dst in s.locals[dst] {
+	case x86.GPR64: x86.emit_neg(&s.instr_buf, dst)
+	case StackSlot: x86.emit_neg(&s.instr_buf, stack_slot_mem(dst))
+	}
+}

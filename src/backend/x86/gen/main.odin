@@ -68,7 +68,7 @@ emit_table_bin_op :: proc(w: io.Writer, op_name: string, t: []Case) {
 
 			switch lhs in lhs {
 			case ir.Local:
-				_, is_stack := s.regs[lhs].(StackSlot)
+				_, is_stack := s.locals[lhs].(StackSlot)
 				lhs_t = .STACK if is_stack else .GPR
 			case ir.Word: lhs_t = .IMM
 			case ir.Global: lhs_t = .GLOBAL
@@ -76,13 +76,13 @@ emit_table_bin_op :: proc(w: io.Writer, op_name: string, t: []Case) {
 
 			switch rhs in rhs {
 			case ir.Local:
-				_, is_stack := s.regs[rhs].(StackSlot)
+				_, is_stack := s.locals[rhs].(StackSlot)
 				rhs_t = .STACK if is_stack else .GPR
 			case ir.Word: rhs_t = .IMM
 			case ir.Global: rhs_t = .GLOBAL
 			}
 
-			switch dst in s.regs[dst] {
+			switch dst in s.locals[dst] {
 			case StackSlot: dst_t = .STACK
 			case x86.GPR64: dst_t = .GPR
 			}
@@ -251,14 +251,14 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			lhs_ref = "i64(lhs.(ir.Word))"
 		case .GLOBAL:
 			lhs_type = "global"
-			lhs_ref = "s.global_labels[lhs.(ir.Global)]"
+			lhs_ref = "s.globals[lhs.(ir.Global)]"
 			lhs_global = true
 		case .STACK:
 			lhs_type = "m64"
-			lhs_ref = "x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.regs[lhs.(ir.Local)].(StackSlot) * 8)))"
+			lhs_ref = "stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot))"
 		case .GPR:
 			lhs_type = "r64"
-			lhs_ref = "s.regs[lhs.(ir.Local)].(x86.GPR64)"
+			lhs_ref = "s.locals[lhs.(ir.Local)].(x86.GPR64)"
 		}
 
 		switch rhs {
@@ -267,23 +267,23 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			rhs_ref = "i64(rhs.(ir.Word))"
 		case .GLOBAL:
 			rhs_type = "global"
-			rhs_ref = "s.global_labels[rhs.(ir.Global)]"
+			rhs_ref = "s.globals[rhs.(ir.Global)]"
 			rhs_global = true
 		case .STACK:
 			rhs_type = "m64"
-			rhs_ref = "x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.regs[rhs.(ir.Local)].(StackSlot) * 8)))"
+			rhs_ref = "stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot))"
 		case .GPR:
 			rhs_type = "r64"
-			rhs_ref = "s.regs[rhs.(ir.Local)].(x86.GPR64)"
+			rhs_ref = "s.locals[rhs.(ir.Local)].(x86.GPR64)"
 		}
 
 		switch dst {
 		case .GPR:
 			dst_type = "r64"
-			dst_ref = "s.regs[dst].(x86.GPR64)"
+			dst_ref = "s.locals[dst].(x86.GPR64)"
 		case .STACK:
 			dst_type = "m64"
-			dst_ref = "x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.regs[dst].(StackSlot) * 8)))"
+			dst_ref = "x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8)))"
 		}
 
 		has_globals := false
@@ -339,9 +339,16 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 		}
 
 		if len(args) == 0 {
-			fmt.wprintfln(w, "\t%semit_%s(&s.instr)", prefix, x86.mnemonic_to_string(i.m, true))
+			fmt.wprintfln(w, "\t%semit_%s(&s.instr_buf)", prefix, x86.mnemonic_to_string(i.m, true))
 		} else {
-			fmt.wprintfln(w, "\t%semit_%s_%s(&s.instr, %s)", prefix, x86.mnemonic_to_string(i.m, true), params, args)
+			fmt.wprintfln(
+				w,
+				"\t%semit_%s_%s(&s.instr_buf, %s)",
+				prefix,
+				x86.mnemonic_to_string(i.m, true),
+				params,
+				args,
+			)
 		}
 	}
 }

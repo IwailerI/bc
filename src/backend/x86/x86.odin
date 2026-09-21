@@ -13,203 +13,114 @@ aaaa :: proc(w: io.Writer, tu: ir.TranslationUnit) {
 
 }
 
-compile :: proc(dst: ^[dynamic]x86.Instruction, tu: ir.TranslationUnit) {
+CompilerState :: struct {
+	unit:      ir.TranslationUnit,
+	globals:   map[ir.Global]u32,
+	instr_buf: [dynamic]x86.Instruction,
+	label_buf: [dynamic]x86.Label_Definition,
+}
+
+compile_globals :: proc(s: ^CompilerState, tu: ir.TranslationUnit) {
+	for f in tu.funcs {
+		l := isa.label_forward(&s.label_buf)
+		s.globals[f.id] = l
+	}
+	for d in tu.data {
+		// l := isa.label_forward()
+	}
+
+	// TODO
 }
 
 FuncCompilerState :: struct {
-	func:          ir.FuncDef,
-	global_labels: map[ir.Global]x86.Label_Definition,
-	g:             passes.BlockGraph,
-	instr:         [dynamic]x86.Instruction,
-	labels:        [dynamic]x86.Label_Definition,
-	regs:          map[ir.Local]Slot,
+	using state: ^CompilerState,
+	func:        ir.FuncDef,
+	locals:      map[ir.Local]Slot,
+	labels:      map[ir.Label]u32,
+	graph:       passes.BlockGraph,
+	stack_size:  StackSlot,
 }
 
-compile_func :: proc(s: ^FuncCompilerState) -> u32 {
-	func_label := isa.label(&s.labels, &s.instr)
-
-	// stack layout:
-	// ([] = 64 bit word)
-	//
-	// <high addresses>
-	// [caller provided return pointer] <- RSP points here
-	// [arg1]
-	// [arg2]
-	// ...
-	// [argN]
-	// [non arg local1]
-	// [non arg local2]
-	// <low addresses>
-
-	// load arg offsets
-	// 	for arg, idx in f.args {
-	// 		emit_mov_stack(s, regs[arg], -(idx + 1))
-	// 	}
-	//
-	// 	// load local offset
-	//
-	// 	free_stack_offset := 1 + len(arg)
-	// 	for local in f.locals {
-	// 		if local.id <= 0 { continue }
-	// 		emit_mov_stack(s, regs[local.id], -free_stack_offset)
-	// 		free_stack_offset += local.size
-	// 	}
-	//
-	// 	q: queue.Queue(ir.Label)
-	// 	defer queue.destroy(&q)
-	//
-	// 	visited: map[ir.Label]struct{}
-	// 	defer delete(visited)
-	//
-	// 	queue.push(&q, f.blocks[0].label)
-	// 	visited[queue.front(&q)] = {}
-	//
-	// 	for queue.len(q) > 0 {
-	//
-	// 	}
-	//
-	// 	return func_label
-	// }
-	//
-	// BlockCompilerState :: struct {
-	// 	using func_state: ^FuncCompilerState,
-	// 	visited:          map[ir.Label]struct{},
-	// }
-	//
-	// compile_block :: proc(s: ^BlockCompilerState, label: ir.Label) {
-	// 	block := s.g.blocks[label]
-	// 	s.visited[label] = {}
-	//
-	// 	// compile current block
-	//
-	// 	for instr in block.data {
-	// 		compile_instr(s, instr)
-	// 	}
-	//
-	// 	// compile action
-	// 	switch a in block.action {
-	// 	case ir.ActionJump: if ir.Label(a) in s.visited {
-	// 				// emit jump instruction
-	// 			} else {
-	// 				compile_block(s, ir.Label(a))
-	// 			}
-	// 	case ir.ActionReturn:
-	// 	// compile return (leaft)
-	// 	case ir.ActionCond:
-	// 	// jump nz block2
-	// 	// [block1]
-	// 	// jump end
-	// 	// [block2]
-	// 	// end
-	// 	case: panic("invalid block action")
-	// 	}
-	//
-	// }
-	//
-	// OperandKind :: enum {
-	// 	IMM,
-	// 	LOCAL,
-	// 	GLOBAL,
-	// }
-	//
-	// compile_instr :: proc(s: ^BlockCompilerState, instr: ir.Instr) {
-	// 	switch instr in instr {
-	// 	case ir.Instr2: switch lhs in instr.lhs {
-	// 			case ir.Word:
-	// 			case ir.Local:
-	// 			case ir.Global:
-	// 			}
-	//
-	// 	case ir.Instr1:
-	// 	case ir.Load:
-	// 	case ir.Store:
-	// 	case ir.Call:
-	// 	case ir.Phi:
-	// 	}
-	// }
-	//
-	// OperandType :: enum u8 {
-	// 	GPR,
-	// 	STACK,
-	// 	GLOBAL,
-	// 	IMMEDIATE,
-	// }
-	//
-	// DestinationType :: enum u8 {
-	// 	GPR,
-	// 	STACK,
-	// }
-	//
-	// BinOpSpec :: bit_field u8 {
-	// 	dst: DestinationType | 1,
-	// 	rhs: OperandType     | 2,
-	// 	lhs: OperandType     | 2,
-	// }
-	//
-	// BIN_OP_VARIANTS :: 0b11111 + 1
-	//
-	// EmitBinOp :: proc(s: ^BlockCompilerState, dst: Slot, lhs, rhs: ir.Operand)
-	//
-	// compile_add :: proc(s: ^BlockCompilerState, dst: Slot, lhs, rhs: ir.Operand) {
-	//
-	// 	@(static)
-	// 	@(rodata)
-	// 	CASES := [Spec]int {
-	// 		// {.GPR, .GPR, .GPR} = 123,
-	// 	}
-	//
-	// 	// FIXME:
-	// 	// assuming both are local
-	// 	lhs := lhs.(ir.Local)
-	// 	rhs := rhs.(ir.Local)
-	//
-	// 	lslot := s.regs[lhs]
-	// 	rslot := s.regs[rhs]
-
-	unimplemented()
-}
-
-emit_mov_stack :: proc(s: ^FuncCompilerState, dst: Slot, offset: int) {
-	switch dst in dst {
-	case x86.GPR64: x86.emit_mov(&s.instr, dst, x86.mem64(x86.mem_base_disp(x86.RSP, i32(offset) * 8)))
-	case StackSlot:
-	// x86.emit_mov(
-	// 		&s.instr,
-	// 		x86.mem64(x86.mem_base_disp(x86.RSP, i32(dst) * 8)),
-	// 		x86.mem64(x86.mem_base_disp(x86.RSP, i32(offset) * 8)),
-	// 	)
+compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
+	s := FuncCompilerState {
+		state      = s,
+		func       = func,
+		graph      = passes.compute(func, {.INTERFERENCE}),
+		stack_size = 1, // return address
 	}
 
-	unimplemented()
+	defer {
+		delete(s.locals)
+		delete(s.labels)
+		passes.destroy_block_graph(s.graph)
+	}
+
+	for local in s.func.locals {
+		s.stack_size += StackSlot(local.size)
+	}
+
+	for block in func.blocks {
+		s.labels[block.label] = isa.label_forward(&s.label_buf)
+	}
+
+	isa.label_set_at(&s.label_buf, s.globals[func.id], &s.instr_buf)
+
+	emit_func_prelude(&s)
+
+	// TODO: do something about phi
+
+	q: queue.Queue(ir.Label)
+	queue.push(&q, func.blocks[0].label)
+
+	@(static, rodata)
+	INSTR2_TABLE := [ir.BinOp]proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
+		.ADD     = emit_op_add,
+		.SUB     = emit_op_sub,
+		.MUL     = emit_op_mul,
+		.DIV     = emit_op_div,
+		.MOD     = emit_op_mod,
+		.SHIFT_L = emit_op_shift_l,
+		.SHIFT_R = emit_op_shift_r,
+		.LT      = emit_op_lt,
+		.LE      = emit_op_le,
+		.GT      = emit_op_gt,
+		.GE      = emit_op_ge,
+		.EQ      = emit_op_eq,
+		.NEQ     = emit_op_neq,
+		.AND     = emit_op_and,
+		.OR      = emit_op_or,
+	}
+
+	@(static, rodata)
+	INSTR1_TABLE := [ir.UnaryOp]proc(s: ^FuncCompilerState, val: ir.Operand, dst: ir.Local) {
+		.COPY = emit_op_copy,
+		.NEG  = emit_op_neg,
+	}
+
+	for queue.len(q) > 0 {
+		label := queue.pop_front(&q)
+		isa.label_set_at(&s.label_buf, s.labels[label], &s.instr_buf)
+
+		block := s.graph.blocks[label]
+		for instr in block.data {
+			switch instr in instr {
+			case ir.Instr2: INSTR2_TABLE[instr.op](&s, instr.lhs, instr.rhs, instr.dst)
+			case ir.Instr1: INSTR1_TABLE[instr.op](&s, instr.val, instr.dst)
+			case ir.Load: emit_op_load(&s, instr.addr, instr.dst)
+			case ir.Store: emit_op_store(&s, instr.addr, instr.val)
+			case ir.Call: emit_op_call(&s, instr)
+			case ir.Phi: panic("no phi please") // TODO
+			}
+		}
+
+		switch action in block.action {
+		case ir.ActionJump: emit_jump(&s, ir.Label(action))
+		case ir.ActionReturn: emit_ret(&s, ir.Operand(action))
+		case ir.ActionCond: emit_cond(&s, action.non_zero_block, action.zero_block, action.cond)
+		}
+	}
+
+	emit_ret(&s, nil)
+
+	// TODO?
 }
-
-/*
-
-   Stack grows to the right.
-   (<- higher address   lower addresses ->)
-
-   Calling convention:
-
-   Each stack frame looks like this:
-   [return pointer] [arguments] [locals]
-	  RSP ^
-
-
-   Before call:
-   [RP] [args] [locals]
- RSP^
-
-
-   After call:
-   [RP] [args] [locals] [registers] [RP] [arguments]
-                                  RSP^
-   
-   After return:
-
-   RAX contains return value
-   RSP is moved according to the return pointer
-   [RP] [args] [locals] [registers] [RP] [arguments]
-  RSP^
-
-   Caller may save registers in any format required.
-   */
