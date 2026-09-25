@@ -1,12 +1,10 @@
 #+private package
 package ir
 
-import "core:hash"
-import "core:mem"
-import "core:slice"
+import "src:ir"
 
 StringTable :: struct {
-	data:    map[u64]^StringTableBucket,
+	data:    map[string]Global,
 	counter: ^int,
 }
 StringTableBucket :: [dynamic]StringTableRecord
@@ -16,39 +14,31 @@ StringTableRecord :: struct {
 }
 
 string_table_make :: proc(counter: ^int) -> StringTable {
-	return {data = make(map[u64]^StringTableBucket), counter = counter}
+	return {counter = counter}
 }
 
 string_table_destroy :: proc(st: StringTable) {
-	for _, bucket in st.data {
-		delete(bucket^)
-		free(bucket)
+	for key in st.data {
+		delete(key)
 	}
 	delete(st.data)
 }
 
-string_table_get :: proc(st: ^StringTable, s: []u64) -> Global {
-	h := hash.murmur64a(mem.slice_to_bytes(s))
+string_table_get :: proc(st: ^StringTable, s: string) -> Global {
+	b := make([dynamic]byte, (len(s) + 7 + 1) / 8)
+	copy(b[:], s)
+	b[len(s)] = 0 // zero terminator
 
-	b, ok := st.data[h]
-	if !ok {
-		// no bucket, create new one
-		b := new(StringTableBucket)
-		b^ = make(StringTableBucket, 0, 1)
-		st.counter^ += 1
-		append(b, StringTableRecord{data = s, id = st.counter^})
-		st.data[h] = b
-		return Global(st.counter^)
+	id, ok := st.data[string(b[:])]
+	if ok {
+		delete(b)
+		return id
 	}
 
-	for elem in b {
-		if slice.equal(elem.data, s) {
-			return Global(elem.id)
-		}
-	}
-
-	// Not found, add new element to the bucket.
+	id = ir.Global(st.counter^)
 	st.counter^ += 1
-	append(b, StringTableRecord{data = s, id = st.counter^})
-	return Global(st.counter^)
+
+	st.data[string(b[:])] = id
+
+	return id
 }

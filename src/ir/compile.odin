@@ -1,10 +1,9 @@
 #+private
 package ir
 
-// TODO: add a prelude to each function that zeroes out locals
-
 import "core:slice"
 import "core:strings"
+import "src:ir"
 
 import "src:ast"
 
@@ -35,7 +34,6 @@ new_id :: proc(s: ^State) -> int {
 
 from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
 	s: State
-	s.string_table = string_table_make(&s.counter)
 
 	register_definitions(&s, file)
 
@@ -44,16 +42,16 @@ from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
 		compile_func(&s, f)
 	}
 
-	for _, b in s.string_table.data {
-		for e in b {
-			data := make([dynamic]DataElem, 0, len(e.data))
+	for data, id in s.string_table.data {
+		ensure(len(data) % size_of(u64le) == 0)
+		sl := slice.reinterpret([]i64le, transmute([]byte)(data))
 
-			for val in e.data {
-				append(&data, DataElem(val))
-			}
-
-			append(&s.data, DataDef{id = Global(e.id), data = data[:], size = len(data)})
+		res := make([dynamic]DataElem, 0, len(sl))
+		for val in sl {
+			append(&res, DataElem(Word(val)))
 		}
+
+		append(&s.data, DataDef{id = Global(id), data = res[:], size = len(data)})
 	}
 
 	delete(s.name_map)
@@ -102,7 +100,7 @@ register_definitions :: proc(s: ^State, file: []^ast.Def) {
 				}
 				return .RECURSE
 			case ^ast.StringExpr:
-				string_table_get(&s.string_table, node.data)
+				string_table_get(&s.string_table, transmute(string)node.data)
 				return .SKIP_CHILDREN
 			}
 
@@ -111,17 +109,15 @@ register_definitions :: proc(s: ^State, file: []^ast.Def) {
 	}
 
 	// Register all string definitions.
-	for _, b in s.string_table.data {
-		reserve(&s.data, len(b))
-		for r in b {
-			data: [dynamic]DataElem
-			reserve(&data, len(r.data) + 1)
-			for elem in r.data {
-				append(&data, elem)
-			}
-			append(&data, ~u64(0))
-			append(&s.data, DataDef{id = Global(r.id), data = data[:]})
+	reserve(&s.data, len(s.string_table.data))
+	for str, id in s.string_table.data {
+		ensure(len(str) % 8 == 0)
+		data: [dynamic]DataElem
+		reserve(&data, len(str) / 8)
+		for elem in slice.reinterpret([]u64le, transmute([]byte)(str)) {
+			append(&data, ir.Word(elem))
 		}
+		append(&s.data, DataDef{id = id, data = data[:]})
 	}
 
 	// Register all variable and function definitions
@@ -447,7 +443,7 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 		return id
 	case ^ast.StringExpr:
 		id := Local(new_id(s))
-		sid := string_table_get(&s.string_table, data.data)
+		sid := string_table_get(&s.string_table, transmute(string)data.data)
 		push(s, Instr1{op = .COPY, dst = id, val = sid})
 		return id
 	case ^ast.CallExpr:

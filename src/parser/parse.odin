@@ -5,6 +5,8 @@ import "core:strings"
 import "../ast"
 import "../tokenizer"
 
+EOF :: ast.EOF
+
 parse :: proc(src: string) -> (result: []^ast.Def, errors: []ParseError) {
 	drop_comments :: proc(it: rawptr) -> (tokenizer.Token, bool) {
 		for t in tokenizer.iterate((^tokenizer.Iterator)(it)) {
@@ -259,7 +261,7 @@ parse_string :: proc(s: ^ParserState) -> (expr: ^ast.StringExpr, success: bool) 
 	data := t.text[1:len(t.text) - 1]
 	offset := 1
 
-	parsed: [dynamic]u64
+	parsed: [dynamic]byte
 	defer if !success {
 		delete(parsed)
 	}
@@ -268,7 +270,7 @@ parse_string :: proc(s: ^ParserState) -> (expr: ^ast.StringExpr, success: bool) 
 
 	for len(data) > 0 {
 		if data[0] != '*' {
-			append(&parsed, u64(data[0]))
+			append(&parsed, data[0])
 			data = data[1:]
 			offset += 1
 			continue
@@ -279,16 +281,16 @@ parse_string :: proc(s: ^ParserState) -> (expr: ^ast.StringExpr, success: bool) 
 			break
 		}
 
-		v: u64
+		v: byte
 		switch data[1] {
 		case '0': v = 0
-		case 'e': v = ~u64(0)
+		case 'e': v = EOF
 		case 't': v = '\t'
 		case 'n': v = '\n'
-		case ')', '(', '\'', '"', '*': v = u64(data[1])
+		case ')', '(', '\'', '"', '*': v = data[1]
 		case:
 			push_error(s, BadStringEscapeError{t, {offset, offset + 2}})
-			v = u64(data[1])
+			v = data[1]
 		}
 
 		append(&parsed, v)

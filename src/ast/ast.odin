@@ -2,7 +2,7 @@ package ast
 
 import "../tokenizer"
 
-EOF :: ~u64(0)
+EOF :: 0
 
 Node :: struct {
 	span:          tokenizer.Span,
@@ -73,7 +73,7 @@ IntExpr :: struct {
 
 StringExpr :: struct {
 	using expr: Expr,
-	data:       []u64,
+	data:       []byte,
 }
 
 CallExpr :: struct {

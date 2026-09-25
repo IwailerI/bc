@@ -20,13 +20,52 @@ CompilerState :: struct {
 	label_buf: [dynamic]x86.Label_Definition,
 }
 
-compile_globals :: proc(s: ^CompilerState, tu: ir.TranslationUnit) {
-	for f in tu.funcs {
+// Elf-like compiled object.
+Object :: struct {
+	code:         []byte,
+	symbol_names: string,
+	entrypoint:   u64,
+	static:       []struct {
+		symbol: int,
+		size:   uint,
+		data:   []byte,
+	},
+	relocations:  []struct {
+		section: int, // -1 = code, 0.. = corresponding static object
+		offset:  u64,
+		addend:  i64,
+		symbol:  int,
+		size:    uint,
+		abs:     bool,
+	},
+}
+
+compile_unit :: proc(unit: ir.TranslationUnit) -> ([]byte, []x86.Relocation) {
+	s := CompilerState {
+		unit = unit,
+	}
+
+	compile_globals(&s)
+
+	for f in unit.funcs {
+		compile_func(&s, f)
+	}
+
+	unimplemented()
+}
+
+compile_globals :: proc(s: ^CompilerState) {
+	for f in s.unit.funcs {
 		l := isa.label_forward(&s.label_buf)
 		s.globals[f.id] = l
 	}
-	for d in tu.data {
-		// l := isa.label_forward()
+	for e in s.unit.external {
+		l := isa.label_forward(&s.label_buf)
+		s.globals[e.id] = l
+	}
+	for d in s.unit.data {
+		l := isa.label_forward(&s.label_buf)
+		s.globals[d.id] = l
 	}
 
 	// TODO

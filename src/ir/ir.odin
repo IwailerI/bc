@@ -144,3 +144,5 @@ Global :: distinct int
 
 // ID of a label.
 Label :: distinct int
+
+new_from_ast :: from_ast

@@ -70,7 +70,6 @@ print :: proc(w: io.Writer, node: ^Node, indent: int = 0) {
 			switch char {
 			case '"': fmt.wprint(w, "*\"")
 			case 0: fmt.wprint(w, "*0")
-			case ~u64(0): fmt.wprint(w, "*e")
 			case '\t': fmt.wprint(w, "*t")
 			case '\n': fmt.wprint(w, "*n")
 			case '*': fmt.wprint(w, "**")
@@ -314,26 +313,7 @@ print_scheme :: proc(w: io.Writer, node: ^Node) {
 	case ^BadExpr: fmt.wprintf(w, "BadExpr")
 	case ^NameExpr: fmt.wprintf(w, "NameExpr(%q)", c.name)
 	case ^IntExpr: fmt.wprintf(w, "IntExpr(%d)", c.value)
-	case ^StringExpr:
-		is_wide :: proc(data: []u64) -> bool {
-			for v in data {
-				if v > 0xff {
-					return true
-				}
-			}
-			return false
-		}
-
-		if is_wide(c.data) {
-			fmt.wprintf(w, "StringExpr(%v)", c.data)
-		} else {
-			s := make([dynamic]byte, len(c.data))
-			defer delete(s)
-			for v, i in c.data {
-				s[i] = byte(v)
-			}
-			fmt.wprintf(w, "StringExpr(%q)", s)
-		}
+	case ^StringExpr: fmt.wprintf(w, "StringExpr(%q)", c.data)
 	case ^CallExpr:
 		fmt.wprintf(w, "CallExpr(f=")
 		print_scheme(w, c.f)
