@@ -1,46 +1,46 @@
 package std
 
 import "base:runtime"
+import "core:c/libc"
 import "core:fmt"
 import "core:io"
 import "core:os"
 import "core:strings"
 import "core:sys/linux"
 import "core:time"
-import "core:unicode/utf8"
 
 EOF :: -1
 
-char :: proc(s: cstring, i: i64) -> i64 {
+char :: proc "c" (s: cstring, i: i64) -> i64 {
 	s := ([^]byte)(s)
 	return i64(s[i])
 }
 
-chdir :: proc(name: cstring) -> i64 {
-	err := linux.chdir(path)
+chdir :: proc "c" (name: cstring) -> i64 {
+	err := linux.chdir(name)
 
 	return -i64(err)
 }
 
-chmod :: proc(name: cstring, mode: i64) -> i64 {
+chmod :: proc "c" (name: cstring, mode: i64) -> i64 {
 	err := linux.chmod(name, transmute(linux.Mode)u32(mode))
 
 	return -i64(err)
 }
 
-chown :: proc(name: cstring, owner: i64) -> i64 {
+chown :: proc "c" (name: cstring, owner: i64) -> i64 {
 	err := linux.chown(name, linux.Uid(owner), linux.Gid(owner))
 
 	return -i64(err)
 }
 
-close :: proc(file: i64) -> i64 {
+close :: proc "c" (file: i64) -> i64 {
 	err := linux.close(linux.Fd(file))
 
 	return -i64(err)
 }
 
-creat :: proc(name: cstring, mode: i64) -> i64 {
+creat :: proc "c" (name: cstring, mode: i64) -> i64 {
 	fd, errno := linux.creat(name, transmute(linux.Mode)(u32(mode)))
 	if errno != nil {
 		return -1
@@ -49,7 +49,7 @@ creat :: proc(name: cstring, mode: i64) -> i64 {
 	return i64(fd)
 }
 
-ctime :: proc(t: ^[2]i64, dst: ^[8]i64) {
+ctime :: proc "c" (t: ^[2]i64, dst: ^[8]i64) {
 	t := (t[0] & 0xffff) | ((t[1] & 0xffff) << 16)
 
 	res: [(TIME_LEN + 1) / 8]u16le
@@ -78,7 +78,9 @@ MONTH := [time.Month][3]byte {
 	.December  = "Dec",
 }
 
-ctime64 :: proc(t: i64, dst: ^[TIME_LEN]byte) {
+ctime64 :: proc "c" (t: i64, dst: ^[TIME_LEN]byte) {
+	context = runtime.default_context()
+
 	ts := time.time_add({}, time.Duration(t) * time.Second / 60)
 
 	mon := time.month(ts)
@@ -114,17 +116,26 @@ exec :: proc(program: cstring, args: []cstring) {
 	linux.execve(program, &a[0], &e[0])
 }
 
-execv :: proc(program: cstring, args: [^]cstring, n: i64) {
+execv :: proc "c" (program: cstring, args: [^]cstring, n: i64) {
+	context = runtime.default_context()
 	exec(program, args[:n])
 }
 
-// TODO execl with variadic args
+execl :: proc "c" (program: cstring, #c_vararg args: ..cstring) {
+	context = runtime.default_context()
 
-exit :: proc() -> ! {
+	va: libc.va_list
+	libc.va_start(&va, args)
+	for va_start(&va, args);
+
+	exec(program, args[:])
+}
+
+exit :: proc "c" () -> ! {
 	linux.exit(0)
 }
 
-fork :: proc() -> i64 {
+fork :: proc "c" () -> i64 {
 	pid, errno := linux.fork()
 	if errno != nil {
 		return -i64(errno)
@@ -132,77 +143,62 @@ fork :: proc() -> i64 {
 	return i64(pid)
 }
 
-fstat :: proc() {
-	Field :: enum {
-		INODE,
-		FLAGS,
-		LINK_N,
-		OWNER_UID,
-		SIZE,
-		ADDR0,
-		ADDR1,
-		ADDR2,
-		ADDR3,
-		ADDR4,
-		ADDR5,
-		ADDR6,
-		ADDR7,
-		CTIME_LO,
-		CTIME_HI,
-		MTIME_LO,
-		MTIME_HI,
-		UNUSED1,
-		UNUSED2,
-		UNUSED3,
+Stat :: struct #packed {
+	dev:        i64,
+	ino:        i64,
+	nlink:      i64,
+	mode:       i64,
+	uid:        i64,
+	gid:        i64,
+	rdev:       i64,
+	size:       i64,
+	blksize:    i64,
+	blocks:     i64,
+	atime_sec:  i64,
+	atime_nsec: i64,
+	mtime_sec:  i64,
+	mtime_nsec: i64,
+	ctime_sec:  i64,
+	ctime_nsec: i64,
+}
+#assert(size_of(Stat) == 8 * 16)
+
+fstat_modern :: proc "c" (file: i64, dst: ^Stat) -> i64 {
+	res: linux.Stat
+	if err := linux.fstat(linux.Fd(file), &res); err != nil {
+		return -i64(err)
 	}
 
-	State :: [Field]Word
-	#assert(size_of(State) == 20 * size_of(Word))
+	dst^ = {
+		dev        = i64(res.dev),
+		ino        = i64(res.ino),
+		nlink      = i64(res.nlink),
+		mode       = i64(transmute(u32)res.mode),
+		uid        = i64(res.uid),
+		gid        = i64(res.gid),
+		rdev       = i64(res.rdev),
+		size       = i64(res.size),
+		blksize    = i64(res.blksize),
+		blocks     = i64(res.blocks),
+		atime_sec  = i64(res.atime.time_sec),
+		atime_nsec = i64(res.atime.time_sec),
+		mtime_sec  = i64(res.mtime.time_sec),
+		mtime_nsec = i64(res.mtime.time_nsec),
+		ctime_sec  = i64(res.ctime.time_sec),
+		ctime_nsec = i64(res.ctime.time_nsec),
+	}
 
-	Word :: i64
+	return 0
+}
 
-	// status[0]   inode number
-	// status[1]   flags
-	// status[2]   link count
-	// status[3]   owner UID
-	// status[4]   size
-	// status[5]   address 0
-	// status[6]   address 1
-	// status[7]   address 2
-	// status[8]   address 3
-	// status[9]   address 4
-	// status[10]  address 5
-	// status[11]  address 6
-	// status[12]  address 7
-	// status[13]  creation time, low word
-	// status[14]  creation time, high word
-	// status[15]  modification time, low word
-	// status[16]  modification time, high word
-	// status[17]  unused
-	// status[18]  unused
-	// status[19]  unused
+getchar :: proc "c" () -> i64 {
+	#partial switch b, err := io.read_byte(os.to_reader(os.stdin)); err {
+	case .EOF: return EOF
+	case nil: return -1
+	case: return i64(b)
+	}
+}
 
-	// status[0]   device number
-	// status[1]   i-node number
-	// status[2]   protection mode
-	// status[3]   link count
-	// status[4]   owner user ID
-	// status[5]   owner group ID
-	// status[6]   file size (high word)
-	// status[7]   file size (low word)
-	// status[8]   access time (high word)
-	// status[9]   access time (low word)
-	// status[10]  modification time (high word)
-	// status[11]  modification time (low word)
-	// status[12]  unused
-	// status[13]  unused
-	// status[14]  unused
-	// status[15]  unused
-	// status[16]  unused
-	// status[17]  unused
-	// status[18]  unused
-	// status[19]  unused
-
-	// linux.Stat
-	// linux.fstat
+getuid :: proc "c" () -> i64 {
+	return i64(linux.getuid())
 }
