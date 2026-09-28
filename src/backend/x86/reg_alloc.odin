@@ -37,7 +37,8 @@ RegState :: struct {
 	stack: uint,
 }
 
-reg_alloc :: proc(interference: passes.Interference) -> map[ir.Local]Slot {
+// TODO: alloc arguments into proper slots
+reg_alloc :: proc(interference: passes.Interference, dst: ^map[ir.Local]Slot) {
 	append_val :: proc(arr: [dynamic]$T, val: T) -> [dynamic]T {
 		arr := arr
 		append(&arr, val)
@@ -99,7 +100,7 @@ reg_alloc :: proc(interference: passes.Interference) -> map[ir.Local]Slot {
 		for slot := StackSlot(0);; slot += 1 {
 			if slot not_in seen {
 				res[node] = slot
-				break
+				continue outer
 			}
 		}
 	}

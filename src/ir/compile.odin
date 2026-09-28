@@ -274,7 +274,6 @@ compile_func :: proc(s: ^State, func: ^ast.FuncDef) {
 	reserve(&s.args, len(func.args))
 	for arg in func.args {
 		id := Local(new_id(s))
-		append(&s.locals, StackAlloc{id = id, size = 1})
 		s.local_names[arg.name] = id
 		append(&s.args, id)
 	}
