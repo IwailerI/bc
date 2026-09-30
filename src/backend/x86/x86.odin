@@ -3,11 +3,14 @@ package x86
 
 import "core:container/queue"
 import "core:io"
+import "core:log"
 import "core:rexcode/isa"
 import "core:rexcode/isa/x86"
 
 import "src:ir"
 import "src:ir/passes"
+
+DEBUG_EMIT_STMT_MARKERS :: #config(DEBUG_EMIT_STMT_MARKERS, false)
 
 aaaa :: proc(w: io.Writer, tu: ir.TranslationUnit) {
 
@@ -72,19 +75,20 @@ compile_globals :: proc(s: ^CompilerState) {
 }
 
 FuncCompilerState :: struct {
-	using state: ^CompilerState,
-	func:        ir.FuncDef,
-	locals:      map[ir.Local]Slot,
-	labels:      map[ir.Label]u32,
-	graph:       passes.BlockGraph,
-	stack_size:  StackSlot,
+	using state:    ^CompilerState,
+	func:           ir.FuncDef,
+	locals:         map[ir.Local]Slot,
+	allocated_regs: bit_set[x86.GPR64],
+	labels:         map[ir.Label]u32,
+	graph:          passes.BlockGraph,
+	stack_size:     StackSlot,
 }
 
 compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 	s := FuncCompilerState {
 		state      = s,
 		func       = func,
-		graph      = passes.compute(func, {.INTERFERENCE}),
+		graph      = passes.compute(func, passes.NEED_INTERFERENCE | passes.NEED_LOCALS),
 		stack_size = 1, // return address
 	}
 
@@ -98,13 +102,38 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 		s.stack_size += StackSlot(local.size)
 	}
 
+	{
+		s.locals = func_reg_alloc(s.graph.interference, s.graph.locals, func.args)
+		delta := s.stack_size + len(func.args)
+
+		for key, val in s.locals {
+			switch val in val {
+			case x86.GPR64: s.allocated_regs |= {val}
+			case StackSlot:
+				sl := val
+				sl += delta
+				s.stack_size = max(s.stack_size, sl + 1)
+				s.locals[key] = sl
+			case: panic("bad allocation value")
+			}
+		}
+	}
+
 	for block in func.blocks {
 		s.labels[block.label] = isa.label_forward(&s.label_buf)
 	}
 
+	when DEBUG_EMIT_STMT_MARKERS {
+		x86.emit_nop(&s.instr_buf)
+		x86.emit_nop(&s.instr_buf)
+
+		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, i64(func.id))
+
+		x86.emit_nop(&s.instr_buf)
+	}
 	isa.label_set_at(&s.label_buf, s.globals[func.id], &s.instr_buf)
 
-	emit_func_prelude(&s)
+	emit_func_prologue(&s)
 
 	// TODO: do something about phi
 
@@ -136,12 +165,18 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 		.NEG  = emit_op_neg,
 	}
 
+	has_fallthrough := false
+
 	for queue.len(q) > 0 {
 		label := queue.pop_front(&q)
+		assert(label in s.labels)
 		isa.label_set_at(&s.label_buf, s.labels[label], &s.instr_buf)
 
 		block := s.graph.blocks[label]
 		for instr in block.data {
+			when DEBUG_EMIT_STMT_MARKERS {
+				x86.emit_nop(&s.instr_buf)
+			}
 			switch instr in instr {
 			case ir.Instr2: INSTR2_TABLE[instr.op](&s, instr.lhs, instr.rhs, instr.dst)
 			case ir.Instr1: INSTR1_TABLE[instr.op](&s, instr.val, instr.dst)
@@ -152,14 +187,26 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 			}
 		}
 
-		switch action in block.action {
-		case ir.ActionJump: emit_jump(&s, ir.Label(action))
-		case ir.ActionReturn: emit_ret(&s, ir.Operand(action))
-		case ir.ActionCond: emit_cond(&s, action.non_zero_block, action.zero_block, action.cond)
+		when DEBUG_EMIT_STMT_MARKERS {
+			if block.action != nil {
+				x86.emit_nop(&s.instr_buf)
+			}
 		}
+
+		switch action in block.action {
+		case ir.ActionReturn: emit_ret(&s, ir.Operand(action))
+		case ir.ActionJump:
+			emit_jump(&s, ir.Label(action))
+			queue.push(&q, ir.Label(action))
+		case ir.ActionCond:
+			emit_cond(&s, action.non_zero_block, action.zero_block, action.cond)
+			queue.push(&q, action.non_zero_block, action.zero_block)
+		case nil: has_fallthrough = true
+		}
+
 	}
 
-	emit_ret(&s, nil)
-
-	// TODO?
+	if has_fallthrough {
+		emit_ret(&s, nil)
+	}
 }

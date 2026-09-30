@@ -41,56 +41,112 @@ CALLER_SAVED_REGISTERS := [?]x86.GPR64{.RSI, .RDI, .R8, .R9, .R10, .R11}
 ARG_REGISTERS := [?]x86.GPR64{.RDI, .RSI, .RDX, .RCX, .R8, .R9}
 
 emit_func_prologue :: proc(s: ^FuncCompilerState) {
-	// stack slot 0   = return pointer
-	// stack slot 1-6 = callee saved registers
-	// stack slot 7-? = locals
+	// tracks which stack slots were initialized
+	slots_init: map[Slot]struct{}
+	defer delete(slots_init)
 
+	// stack slot 0   = return pointer
+	// stack slot 1-6  = callee saved registers (may take less space)
+	// stack slot 7-12 = arguments (may take less space)
+	// stack slot 13-?  = locals
+	RP_SLOT :: StackSlot(0)
+	REG_SAVE_START :: RP_SLOT + 1
+
+	saved_regs := StackSlot(0)
 	for reg, idx in CALLEE_SAVED_REGISTERS {
-		x86.emit_mov(&s.instr_buf, stack_slot_mem(idx + 1), reg)
+		if reg not_in s.allocated_regs {
+			continue
+		}
+
+		x86.emit_mov(&s.instr_buf, stack_slot_mem(REG_SAVE_START + saved_regs), reg)
+		slots_init[REG_SAVE_START + saved_regs] = {}
+		saved_regs += 1
+	}
+
+	args_start := REG_SAVE_START + saved_regs
+	locals_start := args_start + min(len(s.func.args), len(ARG_REGISTERS))
+
+	// write register arguments to stack
+	for arg, idx in s.func.args[:min(len(s.func.args), len(ARG_REGISTERS))] {
+		src := ARG_REGISTERS[idx]
+		dst := stack_slot_mem(args_start + idx)
+		slots_init[args_start + idx] = {}
+		x86.emit_mov(&s.instr_buf, dst, src)
+	}
+
+	if len(s.func.args) > 0 || len(s.func.locals) > 0 {
+
+		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.GPR64.RSP)
+		cur_rax := StackSlot(0)
+
+		// write pointers to register arguments
+		for arg, idx in s.func.args[:min(len(s.func.args), len(ARG_REGISTERS))] {
+			want_rax: StackSlot = args_start + idx
+			x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(want_rax - cur_rax) * 8)
+			slots_init[s.locals[arg]] = {}
+			cur_rax = want_rax
+			emit_mov_slots(s, s.locals[arg], .RAX)
+		}
+
+		for arg, idx in s.func.args[min(len(s.func.args), len(ARG_REGISTERS)):] {
+			want_rax: StackSlot = -(idx + 1)
+			x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(want_rax - cur_rax) * 8)
+			slots_init[s.locals[arg]] = {}
+			cur_rax = want_rax
+			emit_mov_slots(s, s.locals[arg], .RAX)
+		}
+
+		// write pointers to locals
+		local_offset := StackSlot(0)
+		for alloc in s.func.locals {
+			want_rax := locals_start + local_offset
+
+			x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(want_rax - cur_rax) * 8)
+			cur_rax = want_rax
+			emit_mov_slots(s, s.locals[alloc.id], locals_start + local_offset)
+			slots_init[s.locals[alloc.id]] = {}
+
+			local_offset += StackSlot(alloc.size)
+		}
+	}
+
+	locals_size: uint
+	for alloc in s.func.locals {
+		locals_size += alloc.size
 	}
 
 	// zero out local memory
-	total_size: uint = 1 // return pointer is stack slot 0
-	for local in s.func.locals {
-		total_size += local.size
-	}
-
-	for off in 1 ..< total_size {
-		x86.emit_mov(&s.instr_buf, stack_slot_mem(StackSlot(off)), 0)
-	}
-
-	s.stack_size = StackSlot(total_size)
-
-	// write pointers to locals
-	x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.GPR64.RSP)
-	x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(8))
-
-	for alloc in s.func.locals {
-		switch local in s.locals[alloc.id] {
-		case x86.GPR64: x86.emit_mov(&s.instr_buf, local, x86.GPR64.RAX)
-		case StackSlot: x86.emit_mov(&s.instr_buf, stack_slot_mem(local), x86.GPR64.RAX)
+	for idx in 0 ..< StackSlot(locals_size) {
+		slot := locals_start + idx
+		if slot in slots_init {
+			continue
 		}
 
-		x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(alloc.size) * 8)
+		x86.emit_mov(&s.instr_buf, stack_slot_mem(slot), 0)
 	}
 }
 
 emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	// save registers
-	for reg, idx in CALLER_SAVED_REGISTERS {
-		x86.emit_mov(&s.instr_buf, stack_slot_mem(s.stack_size + idx), reg)
+	saved_registers: [dynamic; 6]x86.GPR64
+	for reg in CALLER_SAVED_REGISTERS {
+		if reg not_in s.allocated_regs {
+			continue
+		}
+		x86.emit_mov(&s.instr_buf, stack_slot_mem(s.stack_size + len(saved_registers)), reg)
+		append(&saved_registers, reg)
 	}
 
-	first_arg := s.stack_size + len(CALLEE_SAVED_REGISTERS)
+	stack_args: int = max(len(c.args) - len(ARG_REGISTERS), 0)
+	first_arg := s.stack_size + len(saved_registers)
 
-	if frame_size := len(CALLEE_SAVED_REGISTERS) + len(c.args) + 1; frame_size % 2 != 0 {
+	// align frame to 16 bytes
+	if frame_size := len(saved_registers) + stack_args + 1; frame_size % 2 != 0 {
 		first_arg += 1
 	}
 
 	// reserve slot for stack pointer
-	rp_slot := first_arg + len(c.args)
-
-	// TODO: do not save all registers, only those which are live
+	rp_slot := first_arg + stack_args
 
 	// pass arguments
 
@@ -140,7 +196,7 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 		fallthrough
 	}
 
-	for arg, idx in c.args[len(ARG_REGISTERS):] {
+	for arg, idx in c.args[min(len(ARG_REGISTERS), len(c.args)):] {
 		emit_mov_to_stack(s, arg, first_arg + (len(c.args) - idx - 1))
 	}
 
@@ -152,18 +208,15 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	x86.emit_add(&s.instr_buf, x86.GPR64.RSP, i32(rp_slot - 1) * 8)
 
 	// save return value if required
-	ret_value_reg := s.locals[c.dst]
-	if c.dst > 0 {
-		switch res in ret_value_reg {
-		case x86.GPR64: x86.emit_mov(&s.instr_buf, res, x86.GPR64.RAX)
-		case StackSlot: x86.emit_mov(&s.instr_buf, stack_slot_mem(res), x86.GPR64.RAX)
-		}
+	ret_value_slot := s.locals[c.dst]
+	if c.dst != 0 {
+		emit_mov_slots(s, ret_value_slot, .RAX)
 	}
 
-	for reg, idx in CALLER_SAVED_REGISTERS {
+	for reg, idx in saved_registers {
 		assert(reg != .RAX)
 
-		if reg == ret_value_reg {
+		if reg == ret_value_slot {
 			// must not override return value
 			continue
 		}
@@ -178,8 +231,17 @@ emit_ret :: proc(s: ^FuncCompilerState, v: ir.Operand) {
 	}
 
 	// restore callee-saved registers
+	RP_SLOT :: StackSlot(0)
+	REG_SAVE_START :: RP_SLOT + 1
+
+	loaded_regs := StackSlot(0)
 	for reg, idx in CALLEE_SAVED_REGISTERS {
-		x86.emit_mov(&s.instr_buf, reg, stack_slot_mem(s.stack_size + idx))
+		if reg not_in s.allocated_regs {
+			continue
+		}
+
+		x86.emit_mov(&s.instr_buf, reg, stack_slot_mem(REG_SAVE_START + loaded_regs))
+		loaded_regs += 1
 	}
 
 	x86.emit_ret(&s.instr_buf)

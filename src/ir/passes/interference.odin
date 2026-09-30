@@ -183,6 +183,9 @@ compute_interference :: proc(g: BlockGraph) -> Interference {
 	for local in g.func.locals {
 		append(&argBlockData, ir.Instr1{dst = local.id, op = .COPY, val = ir.Word(0xfefefefe_fefefefe)})
 	}
+	for arg in g.func.args {
+		append(&argBlockData, ir.Instr1{dst = arg, op = .COPY, val = ir.Word(0xcdcdcdcd_cdcdcdcd)})
+	}
 
 	argBlock := ir.Block {
 		data   = argBlockData[:],

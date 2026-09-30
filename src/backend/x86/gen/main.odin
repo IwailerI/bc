@@ -174,13 +174,13 @@ is_possible :: proc(c: Constraint, lhs, rhs: OperandType, dst: DstType) -> (ok: 
 		}
 
 		switch o {
-		case .LHS: return lhs == val, fmt.aprintf("&& %s == lhs", valname)
-		case .RHS: return rhs == val, fmt.aprintf("&& %s == rhs", valname)
-		case .DST: return dst_wide == val, fmt.aprintf("&& %s == dst", valname)
+		case .LHS: return lhs == val, fmt.aprintf("&& operand_eq(s, %s, lhs)", valname)
+		case .RHS: return rhs == val, fmt.aprintf("&& operand_eq(s, %s, rhs)", valname)
+		case .DST: return dst_wide == val, fmt.aprintf("&& operand_eq(s, %s, dst)", valname)
 		case .RCX, .RDX, .RAX: panic("cannot eq TMP registers")
-		case .LHS32: return lhs == val && val == .IMM && lhs == .IMM, fmt.aprintf("&& lhs == %s", valname)
-		case .RHS32: return lhs == val && val == .IMM && rhs == .IMM, fmt.aprintf("&& rhs == %s", valname)
-		case: return val == .IMM, fmt.aprintf("&& %s == ir.Word(%d)", valname, o.(Const))
+		case .LHS32: return lhs == val && val == .IMM && lhs == .IMM, fmt.aprintf("&& operand_eq(s, lhs, %s)", valname)
+		case .RHS32: return lhs == val && val == .IMM && rhs == .IMM, fmt.aprintf("&& operand_eq(s, rhs, %s)", valname)
+		case: return val == .IMM, fmt.aprintf("&& operand_eq(s, %s, ir.Word(%d))", valname, o.(Const))
 		}
 	}
 

@@ -41,6 +41,24 @@ emit_mov_to_gpr :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: x86.GPR64) 
 	}
 }
 
+emit_mov_slots :: proc(s: ^FuncCompilerState, dst, src: Slot) {
+	switch src in src {
+	case x86.GPR64: switch dst in dst {
+			case x86.GPR64: x86.emit_mov(&s.instr_buf, dst, src)
+			case StackSlot: x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), src)
+			case: panic("bad dst")
+			}
+	case StackSlot: switch dst in dst {
+			case x86.GPR64: x86.emit_mov(&s.instr_buf, dst, stack_slot_mem(src))
+			case StackSlot:
+				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(src))
+				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+			case: panic("bad dst")
+			}
+	case: panic("bad src")
+	}
+}
+
 emit_op_neg :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: ir.Local) {
 	emit_op_copy(s, val, dst)
 

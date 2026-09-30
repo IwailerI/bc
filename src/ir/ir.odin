@@ -1,5 +1,6 @@
 package ir
 
+import "src:ast"
 Word :: u64
 
 TranslationUnit :: struct {
@@ -145,4 +146,6 @@ Global :: distinct int
 // ID of a label.
 Label :: distinct int
 
-new_from_ast :: from_ast
+new_from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
+	return #force_inline from_ast(file)
+}

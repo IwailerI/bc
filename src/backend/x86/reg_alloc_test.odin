@@ -1,13 +1,74 @@
+#+test
+#+private file
 package x86
 
 import "core:log"
+import "core:rexcode/isa/x86"
+import "core:slice"
 import "core:testing"
 
 import "src:ir"
 import "src:ir/passes"
 
+do_test_reg_alloc :: proc(t: ^testing.T, func: ir.FuncDef) {
+	g := passes.compute(func, passes.NEED_INTERFERENCE | passes.NEED_LOCALS)
+	defer passes.destroy_block_graph(g)
+
+	res := func_reg_alloc(g.interference, g.locals, func.args)
+	defer delete(res)
+
+	log.debugf("register allocation: %#w", res)
+
+	max_slot: StackSlot = -1
+	slots_used: map[StackSlot]struct{}
+	defer delete(slots_used)
+
+	for local, slot in res {
+		if slot == nil {
+			log.error("local %w was allocated a nil slot", local)
+			continue
+		}
+
+		if reg, ok := slot.(x86.GPR64); ok && !slice.contains(REG_ALLOC_SEQ[:], reg) {
+			log.errorf("invalid register %w allocated for local %w", reg, local)
+		}
+
+		if sslot, ok := slot.(StackSlot); ok {
+			if sslot < 0 {
+				log.errorf("bad stack slot %w allocated for local %w", sslot, local)
+			}
+
+			max_slot = max(max_slot, sslot)
+			slots_used[sslot] = {}
+		}
+	}
+
+	for ss in StackSlot(0) ..= max_slot {
+		if ss not_in slots_used {
+			log.errorf("stack slot %w is unused", ss)
+		}
+	}
+
+	for inter in g.interference {
+		s1, ok1 := res[inter.x]
+		s2, ok2 := res[inter.y]
+
+		if !ok1 {
+			log.errorf("no slot allocated for %w", inter.x)
+		}
+
+		if !ok2 {
+			log.errorf("no slot allocated for %w", inter.y)
+		}
+
+		if ok1 && ok2 && s1 == s2 {
+			log.errorf("same slot allocated for %w", inter)
+		}
+	}
+}
+
 @(test)
-test_reg_alloc :: proc(t: ^testing.T) {
+test_reg_alloc_regular_file :: proc(t: ^testing.T) {
 	// external $3 = "putchar"
 	//
 	// func $2(%5, %6): ; printnt(n, b)
@@ -40,7 +101,7 @@ test_reg_alloc :: proc(t: ^testing.T) {
 	func := ir.FuncDef {
 		id     = 2,
 		args   = {5, 6},
-		locals = {{id = 5, size = 1}, {id = 6, size = 1}, {id = 7, size = 1}},
+		locals = {{id = 7, size = 1}},
 		blocks = {
 			{
 				label = 14,
@@ -77,10 +138,62 @@ test_reg_alloc :: proc(t: ^testing.T) {
 		},
 	}
 
-	g := passes.compute(func, passes.NEED_INTERFERENCE)
-	defer passes.destroy_block_graph(g)
+	do_test_reg_alloc(t, func)
+}
 
-	res := reg_alloc(g.interference)
-	log.errorf("%#v", res)
+@(test)
+test_reg_alloc_a_lot_of_vars :: proc(t: ^testing.T) {
+	func := ir.FuncDef {
+		id     = 2,
+		args   = {1},
+		locals = {
+			{id = 2, size = 1},
+			{id = 3, size = 1},
+			{id = 4, size = 1},
+			{id = 5, size = 1},
+			{id = 6, size = 1},
+			{id = 7, size = 1},
+			{id = 8, size = 1},
+			{id = 9, size = 1},
+		},
+		blocks = {
+			{
+				label  = 100,
+				data   = {
+					ir.Instr1{dst = 10, op = .COPY, val = ir.Word(123)},
+					ir.Instr1{dst = 11, op = .COPY, val = ir.Word(123)},
+					ir.Instr1{dst = 12, op = .COPY, val = ir.Word(123)},
+					ir.Instr1{dst = 13, op = .COPY, val = ir.Word(123)},
+					ir.Instr1{dst = 14, op = .COPY, val = ir.Word(123)},
+					ir.Instr1{dst = 15, op = .COPY, val = ir.Word(123)},
+					ir.Instr1{dst = 16, op = .COPY, val = ir.Word(123)},
 
+					// use all of them
+					ir.Call {
+						f = ir.Local(1),
+						args = {
+							ir.Local(2),
+							ir.Local(3),
+							ir.Local(4),
+							ir.Local(5),
+							ir.Local(6),
+							ir.Local(7),
+							ir.Local(8),
+							ir.Local(9),
+							ir.Local(10),
+							ir.Local(11),
+							ir.Local(12),
+							ir.Local(13),
+							ir.Local(14),
+							ir.Local(15),
+							ir.Local(16),
+						},
+					},
+				},
+				action = ir.ActionReturn(nil),
+			},
+		},
+	}
+
+	do_test_reg_alloc(t, func)
 }

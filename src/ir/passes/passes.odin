@@ -7,6 +7,7 @@ Pass :: enum {
 	PRED,
 	LIFETIMES,
 	INTERFERENCE,
+	LOCALS,
 }
 
 @(rodata)
@@ -15,6 +16,7 @@ REQUIREMENTS := [Pass]bit_set[Pass] {
 	.PRED         = NEED_PRED,
 	.LIFETIMES    = NEED_LIFETIMES,
 	.INTERFERENCE = NEED_INTERFERENCE,
+	.LOCALS       = NEED_LOCALS,
 }
 
 BlockGraph :: struct {
@@ -35,6 +37,9 @@ BlockGraph :: struct {
 
 	// NEED_INTERFERENCE
 	interference:   Interference,
+
+	// NEED_LOCALS
+	locals:         []ir.Local,
 }
 
 compute :: proc(func: ir.FuncDef, req: bit_set[Pass]) -> BlockGraph {
@@ -52,6 +57,11 @@ compute :: proc(func: ir.FuncDef, req: bit_set[Pass]) -> BlockGraph {
 
 	for &block in func.blocks {
 		g.blocks[block.label] = &block
+	}
+
+	if .LOCALS in req {
+		g.locals = compute_locals(g)
+		g.set |= NEED_LOCALS
 	}
 
 	if .PRED in req {
@@ -84,6 +94,7 @@ destroy_block_graph_val :: proc(g: BlockGraph) {
 	destroy_components(g.components)
 	destroy_interference(g.interference)
 	destroy_lifetimes(g.lifetimes)
+	delete(g.locals)
 	delete(g.blocks)
 }
 

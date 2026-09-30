@@ -1,7 +1,10 @@
 package x86
 
 import "core:container/queue"
+import "core:fmt"
+import "core:log"
 import "core:rexcode/isa/x86"
+import "core:slice"
 
 import "src:ir"
 import "src:ir/passes"
@@ -14,16 +17,22 @@ Slot :: union {
 }
 
 @(rodata)
-REG_SEQ := [?]x86.GPR64 {
+REG_ALLOC_SEQ := [?]x86.GPR64 {
 	// RAX, RDX reserved for division
 	// RCX reserved for bit shifts
 	// RSP reserved for stack pointer
-	.RSI,
-	.RBX,
-	.RBP,
+
+	// These will contain arguments, they should be allocated first
 	.RDI,
+	.RSI,
 	.R8,
 	.R9,
+	// RDX is reserved
+	// RCX is reserved
+
+	// These are in no particular order
+	.RBX,
+	.RBP,
 	.R10,
 	.R11,
 	.R12,
@@ -37,8 +46,22 @@ RegState :: struct {
 	stack: uint,
 }
 
-// TODO: alloc arguments into proper slots
-reg_alloc :: proc(interference: passes.Interference, dst: ^map[ir.Local]Slot) {
+func_reg_alloc :: proc(interference: passes.Interference, locals: []ir.Local, args: []ir.Local) -> map[ir.Local]Slot {
+	res: map[ir.Local]Slot
+
+	for arg, idx in args[:min(len(args), 6)] {
+		reg := ARG_REGISTERS[idx]
+		if slice.contains(REG_ALLOC_SEQ[:], reg) {
+			res[arg] = ARG_REGISTERS[idx]
+		}
+	}
+
+	reg_alloc(interference, locals, &res)
+
+	return res
+}
+
+reg_alloc :: proc(interference: passes.Interference, locals: []ir.Local, dst: ^map[ir.Local]Slot) {
 	append_val :: proc(arr: [dynamic]$T, val: T) -> [dynamic]T {
 		arr := arr
 		append(&arr, val)
@@ -53,57 +76,70 @@ reg_alloc :: proc(interference: passes.Interference, dst: ^map[ir.Local]Slot) {
 		delete(adj)
 	}
 
-	min_local: ir.Local = ir.Local(1) << (size_of(ir.Local) - 2)
-
 	for pair in interference {
-		min_local = min(min_local, pair.x, pair.y)
-
 		adj[pair.x] = append_val(adj[pair.x], pair.y)
 		adj[pair.y] = append_val(adj[pair.y], pair.x)
 	}
 
-	q: queue.Queue(ir.Local)
-	queue.push(&q, min_local)
+	locals := slice.clone(locals)
+	defer delete(locals)
+	slice.sort(locals)
 
 	visited: map[ir.Local]struct{}
 	defer delete(visited)
 
-	visited[min_local] = {}
+	for key in dst {
+		visited[key] = {}
+	}
 
-	seen: map[Slot]struct{}
-	defer delete(seen)
+	q: queue.Queue(ir.Local)
+	defer queue.destroy(&q)
 
-	res: map[ir.Local]Slot
+	for elem in locals {
+		if elem in visited { continue }
 
-	outer: for queue.len(q) > 0 {
-		node := queue.pop_back(&q)
+		queue.push(&q, elem)
 
-		cons := adj[node]
+		visited[elem] = {}
 
-		clear(&seen)
-		for con in cons {
-			seen[res[con]] = {}
+		seen: map[Slot]struct{}
+		defer delete(seen)
 
-			if con not_in visited {
-				queue.push(&q, con)
-				visited[con] = {}
+		outer: for queue.len(q) > 0 {
+			node := queue.pop_back(&q)
+
+			cons := adj[node]
+
+			clear(&seen)
+			for con in cons {
+				seen[dst[con]] = {}
+
+				if con not_in visited {
+					queue.push(&q, con)
+					visited[con] = {}
+				}
 			}
-		}
 
-		for reg in REG_SEQ {
-			if reg not_in seen {
-				res[node] = reg
-				continue outer
+			for reg in REG_ALLOC_SEQ {
+				if reg not_in seen {
+					dst[node] = reg
+					continue outer
+				}
 			}
-		}
 
-		for slot := StackSlot(0);; slot += 1 {
-			if slot not_in seen {
-				res[node] = slot
-				continue outer
+			for slot := StackSlot(0);; slot += 1 {
+				if slot not_in seen {
+					dst[node] = slot
+					continue outer
+				}
 			}
 		}
 	}
 
-	return res
+	when !ODIN_DISABLE_ASSERT {
+		for key in locals {
+			fmt.assertf(key in dst, "unallocated local %w", key)
+			fmt.assertf(dst[key] != nil, "nil slot for local %w", key)
+		}
+	}
 }

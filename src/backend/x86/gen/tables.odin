@@ -27,7 +27,7 @@ ADD := CaseTable {
 
 	// In-place add imm32.
 	{constr = {lhs_eq(.DST), rhs_is_imm32()}, instr = {instr(.ADD, .DST, .RHS32)}},
-	{constr = {rhs_is_imm32(), rhs_eq(.DST)}, instr = {instr(.ADD, .DST, .LHS32)}},
+	{constr = {lhs_is_imm32(), rhs_eq(.DST)}, instr = {instr(.ADD, .DST, .LHS32)}},
 
 	// In-place add imm64, there is no ADD(r64, imm64)
 	{
