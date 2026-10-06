@@ -75,21 +75,35 @@ compile_globals :: proc(s: ^CompilerState) {
 }
 
 FuncCompilerState :: struct {
-	using state:    ^CompilerState,
-	func:           ir.FuncDef,
-	locals:         map[ir.Local]Slot,
-	allocated_regs: bit_set[x86.GPR64],
-	labels:         map[ir.Label]u32,
-	graph:          passes.BlockGraph,
-	stack_size:     StackSlot,
+	using state:          ^CompilerState,
+
+	// func that we are compiling
+	func:                 ir.FuncDef,
+	graph:                passes.BlockGraph,
+
+	// result of register allocation
+	locals:               map[ir.Local]Slot,
+
+	// which registers were allocated
+	allocated_regs:       bit_set[x86.GPR64],
+
+	// map from our label ids to indexes into state.label_buf
+	labels:               map[ir.Label]u32,
+
+	// various locations, computed by emit_func_prologue
+	rp_slot:              StackSlot,
+	first_saved_register: StackSlot,
+	saved_registers:      [dynamic; len(CALLEE_SAVED_REGISTERS)]x86.GPR64,
+	first_local_alloc:    StackSlot,
+	first_stack_temp:     StackSlot,
 }
 
 compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 	s := FuncCompilerState {
-		state      = s,
-		func       = func,
-		graph      = passes.compute(func, passes.NEED_INTERFERENCE | passes.NEED_LOCALS),
-		stack_size = 1, // return address
+		state   = s,
+		func    = func,
+		graph   = passes.compute(func, passes.NEED_INTERFERENCE | passes.NEED_LOCALS),
+		rp_slot = 0,
 	}
 
 	defer {
@@ -98,29 +112,7 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 		passes.destroy_block_graph(s.graph)
 	}
 
-	for local in s.func.locals {
-		s.stack_size += StackSlot(local.size)
-	}
-
-	{
-		s.locals = func_reg_alloc(s.graph.interference, s.graph.locals, func.args)
-		delta := s.stack_size + len(func.args)
-
-		for key, val in s.locals {
-			switch val in val {
-			case x86.GPR64: s.allocated_regs |= {val}
-			case StackSlot:
-				sl := val
-				if sl >= 0 {
-					// negative slot is an allocated function argument, don't break those
-					sl += delta
-				}
-				s.stack_size = max(s.stack_size, sl + 1)
-				s.locals[key] = sl
-			case: panic("bad allocation value")
-			}
-		}
-	}
+	s.locals = func_reg_alloc(s.graph.interference, s.graph.locals, func.args)
 
 	for block in func.blocks {
 		s.labels[block.label] = isa.label_forward(&s.label_buf)
@@ -141,6 +133,8 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 	// TODO: do something about phi
 
 	q: queue.Queue(ir.Label)
+	defer queue.destroy(&q)
+
 	queue.push(&q, func.blocks[0].label)
 
 	@(static, rodata)

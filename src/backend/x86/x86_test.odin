@@ -31,16 +31,23 @@ tu_from_source :: proc(t: ^testing.T, src: string) -> ir.TranslationUnit {
 
 do_test_compile_func :: proc(t: ^testing.T, src: string, want: string) {
 	tu := tu_from_source(t, src)
+	defer ir.unit_destroy(tu)
 
 	{
 		sb: strings.Builder
+		defer strings.builder_destroy(&sb)
+
 		ir.wprint(strings.to_stream(&sb), tu)
 		log.debugf("====== IR ======\n%s", strings.to_string(sb))
-		strings.builder_destroy(&sb)
 	}
 
 	s := CompilerState {
 		unit = tu,
+	}
+	defer {
+		delete(s.globals)
+		delete(s.instr_buf)
+		delete(s.label_buf)
 	}
 	compile_globals(&s)
 
@@ -48,113 +55,128 @@ do_test_compile_func :: proc(t: ^testing.T, src: string, want: string) {
 		compile_func(&s, func)
 	}
 
-	sb: strings.Builder
-	defer strings.builder_destroy(&sb)
-	print_instrs(t, &sb, s.instr_buf[:], s.label_buf[:])
+	{
+		sb: strings.Builder
+		defer strings.builder_destroy(&sb)
+		print_instrs(t, &sb, s.instr_buf[:], s.label_buf[:])
 
-	log.debugf("====== ASM ======\n%s", strings.to_string(sb))
+		log.debugf("====== ASM ======\n%s", strings.to_string(sb))
 
-	testutil.eq(strings.to_string(sb), want, comment_prefix = ";")
+		testutil.eq(strings.to_string(sb), want, comment_prefix = ";")
+	}
 }
 
-@(rodata)
-tests: []struct {
-	name: string,
-	src:  string,
-	want: string,
-} =
-	{{"add", `
+@(test)
+test_compile_add :: proc(t: ^testing.T) {
+	do_test_compile_func(
+		t,
+		`
 		add(a, b) {
 			return a + b;
 		}
-		`, `
+		`,
+		`
+		; r8 := rsp-0x8 (slot 1)
 		mov rax, rsp
-		sub rax, 0x18
-		mov.q r8, [rsp - 0x18]
 		sub rax, 8
-		mov.q r9, [rsp - 0x20]
-		mov.q [rsp - 0x18], 0
-		mov.q [rsp - 0x20], 0
+		mov r8, rax
+
+		; r9 := rsp-0x10 (slot 2)
+		sub rax, 8
+		mov r9, rax
+
+		; zero out slot 1
+		mov.q [rsp - 0x8], 0
+
+		; zero out slot 2
+		mov.q [rsp - 0x10], 0
+
+		; slot 1 = arg1
 		mov.q [r8], rdi
+
+		; slot 2 = arg2
 		mov.q [r9], rsi
+
+		; rdi = arg1
 		mov.q rdi, [r8]
+
+		; rsi = arg2
 		mov.q rsi, [r9]
+
+		; rdi += rsi
 		add rdi, rsi
+
+		; ret rsi
 		mov rax, rdi
 		ret
-	`}, {"funcs", `
+		`,
+	)
+}
+
+@(test)
+test_compile_funcs :: proc(t: ^testing.T) {
+	do_test_compile_func(
+		t,
+		`
 		suc(x) {
 			return x + 1;
 		}
 		plus1(x) {
 			return suc(x);
 		}
-		`, `
+		`,
+		`
 		; func suc(x)
-
-		; [rsp-0x8] = x
-		mov.q [rsp - 0x8], rdi
-		
-		; rdi = rsp-0x8
+		; rsi = rsp-0x8 (slot 1)
 		mov rax, rsp
 		sub rax, 8
-		mov rdi, rax
+		mov rsi, rax
 
-		; rdi = x
-		mov.q rdi, [rdi]
+		; zero out slot 1
+		mov.q [rsp - 0x8], 0
+
+		; slot 1 = x
+		mov.q [rsi], rdi
+
+		; rdi = x (from slot 1)
+		mov.q rdi, [rsi]
 
 		; rsi = 1
 		movabs rsi, 1
 
-		; rdi += 1
+		; rdi += rsi (rdi++)
 		add rdi, rsi
-
+		
 		; return rdi
 		mov rax, rdi
 		ret
 
 		; func plus1(x)
-
-		; [rsp-0x8] = x
-		mov.q [rsp - 0x8], rdi
-
-		; rdi = rsp-0x8
+		; rsi = rsp - 8 (slot 1)
 		mov rax, rsp
 		sub rax, 8
-		mov rdi, rax
+		mov rsi, rax
 
-		; rsi = 0
-		movabs rsi, 0
 
-		; rdi = x
-		mov.q rdi, [rdi]
-
-		; [rsp-0x8] = 0
-		mov.q [rsp - 0x8], rsi
-		
-		; [rsp-0x10] = x
-		mov.q [rsp - 0x10], rdi
-
-		mov rax, rdi
-		mov.q [rsp - 0x8], rax
-
-		mov.q rdi, [rsp - 0x8]
+		mov.q [rsp - 0x8], 0
+		mov.q [rsi], rdi
+		movabs rdi, 0
+		mov.q rsi, [rsi]
+		mov.q [rsp - 0x10], rsi
+		mov.q [rsp - 0x18], rdi
 		mov rax, rsi
-		sub rsp, 0x18
+		mov.q [rsp - 0x40], rax
+		mov.q rdi, [rsp - 0x40]
+		mov rax, rdi
+		sub rsp, 0x20
 		call rax
-		add rsp, 0x18
+		add rsp, 0x20
 		mov rdi, rax
-		mov.q rsi, [rsp - 0x8]
+		mov.q rsi, [rsp - 0x10]
 		mov rax, rdi
 		ret
-	`}}
-
-@(test)
-test_compile_add :: proc(t: ^testing.T) {
-	for tc in tests {
-		log.infof("running test %s", tc.name)
-		do_test_compile_func(t, tc.src, tc.want)
-	}
+		`,
+	)
 }
 
 print_instrs :: proc(t: ^testing.T, sb: ^strings.Builder, instr: []x86.Instruction, labels: []x86.Label_Definition) {

@@ -30,6 +30,8 @@ import "src:ir"
 // SPECIAL
 // RSP = stack pointer
 
+// TODO: shift stack frame on entry/return so that locals will not overflow the 128B red zone.
+
 @(rodata)
 CALLEE_SAVED_REGISTERS := [?]x86.GPR64{.RBX, .RBP, .R12, .R13, .R14, .R15}
 
@@ -41,11 +43,27 @@ CALLER_SAVED_REGISTERS := [?]x86.GPR64{.RSI, .RDI, .R8, .R9, .R10, .R11}
 ARG_REGISTERS := [?]x86.GPR64{.RDI, .RSI, .RDX, .RCX, .R8, .R9}
 
 emit_func_prologue :: proc(s: ^FuncCompilerState) {
+	s.rp_slot = 0
+	s.first_saved_register = 0
+	s.saved_registers = {}
+	s.first_local_alloc = 0
+	s.first_stack_temp = 0
+
+	// TODO: rewrite this func
+
+	// each arg > 6 must be above RSP
+	s.rp_slot -= max(0, len(s.func.args) - 6)
+
+	// each stack allocated local must be above RSP
+	for local in s.func.locals {
+		s.rp_slot -= StackSlot(local.size)
+	}
+
+	// each
+
 	// tracks which stack slots were initialized
 	slots_init: map[Slot]struct{}
 	defer delete(slots_init)
-
-	RP_SLOT :: StackSlot(0)
 
 	// StackSlot(1) up to StackSlot(6) = callee saved registers
 	// next slots: locals
@@ -88,7 +106,7 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 
 			x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(want_rax - cur_rax) * 8)
 			cur_rax = want_rax
-			emit_mov_slots(s, s.locals[alloc.id], locals_start + local_offset)
+			emit_mov_slots(s, s.locals[alloc.id], .RAX)
 			slots_init[s.locals[alloc.id]] = {}
 
 			local_offset += StackSlot(alloc.size)
@@ -113,6 +131,7 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 
 emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	// save registers
+	// TODO: only save registers that are live at callsite
 	saved_registers: [dynamic; 6]x86.GPR64
 	for reg in CALLER_SAVED_REGISTERS {
 		if reg not_in s.allocated_regs {

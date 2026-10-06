@@ -1,6 +1,7 @@
 package ir
 
 import "src:ast"
+
 Word :: u64
 
 TranslationUnit :: struct {
