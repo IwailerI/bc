@@ -45,11 +45,10 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 	slots_init: map[Slot]struct{}
 	defer delete(slots_init)
 
-	// stack slot 0   = return pointer
-	// stack slot 1-6  = callee saved registers (may take less space)
-	// stack slot 7-12 = arguments (may take less space)
-	// stack slot 13-?  = locals
 	RP_SLOT :: StackSlot(0)
+
+	// StackSlot(1) up to StackSlot(6) = callee saved registers
+	// next slots: locals
 	REG_SAVE_START :: RP_SLOT + 1
 
 	saved_regs := StackSlot(0)
@@ -63,38 +62,24 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 		saved_regs += 1
 	}
 
-	args_start := REG_SAVE_START + saved_regs
-	locals_start := args_start + min(len(s.func.args), len(ARG_REGISTERS))
+	locals_start := REG_SAVE_START + saved_regs
 
 	// write register arguments to stack
 	for arg, idx in s.func.args[:min(len(s.func.args), len(ARG_REGISTERS))] {
 		src := ARG_REGISTERS[idx]
-		dst := stack_slot_mem(args_start + idx)
-		slots_init[args_start + idx] = {}
-		x86.emit_mov(&s.instr_buf, dst, src)
+		dst := s.locals[arg]
+
+		if src == dst {
+			continue
+		}
+
+		slots_init[dst] = {}
+		emit_mov_slots(s, dst, src)
 	}
 
-	if len(s.func.args) > 0 || len(s.func.locals) > 0 {
-
+	if len(s.func.locals) > 0 {
 		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.GPR64.RSP)
 		cur_rax := StackSlot(0)
-
-		// write pointers to register arguments
-		for arg, idx in s.func.args[:min(len(s.func.args), len(ARG_REGISTERS))] {
-			want_rax: StackSlot = args_start + idx
-			x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(want_rax - cur_rax) * 8)
-			slots_init[s.locals[arg]] = {}
-			cur_rax = want_rax
-			emit_mov_slots(s, s.locals[arg], .RAX)
-		}
-
-		for arg, idx in s.func.args[min(len(s.func.args), len(ARG_REGISTERS)):] {
-			want_rax: StackSlot = -(idx + 1)
-			x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(want_rax - cur_rax) * 8)
-			slots_init[s.locals[arg]] = {}
-			cur_rax = want_rax
-			emit_mov_slots(s, s.locals[arg], .RAX)
-		}
 
 		// write pointers to locals
 		local_offset := StackSlot(0)

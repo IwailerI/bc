@@ -177,22 +177,22 @@ compute_interference :: proc(g: BlockGraph) -> Interference {
 	q: queue.Queue(^ir.Block)
 	defer queue.destroy(&q)
 
-	argBlockData: [dynamic]ir.Instr = make([dynamic]ir.Instr, 0, len(g.func.args))
-	defer delete(argBlockData)
+	arg_block_data: [dynamic]ir.Instr = make([dynamic]ir.Instr, 0, len(g.func.args))
+	defer delete(arg_block_data)
 
 	for local in g.func.locals {
-		append(&argBlockData, ir.Instr1{dst = local.id, op = .COPY, val = ir.Word(0xfefefefe_fefefefe)})
+		append(&arg_block_data, ir.Instr1{dst = local.id, op = .COPY, val = ir.Word(0xfefefefe_fefefefe)})
 	}
-	for arg in g.func.args {
-		append(&argBlockData, ir.Instr1{dst = arg, op = .COPY, val = ir.Word(0xcdcdcdcd_cdcdcdcd)})
-	}
+	// for arg in g.func.args {
+	// 	append(&arg_block_data, ir.Instr1{dst = arg, op = .COPY, val = ir.Word(0xcdcdcdcd_cdcdcdcd)})
+	// }
 
-	argBlock := ir.Block {
-		data   = argBlockData[:],
+	locals_block := ir.Block {
+		data   = arg_block_data[:],
 		action = ir.ActionJump(g.func.blocks[0].label),
 	}
 
-	queue.push(&q, &argBlock)
+	queue.push(&q, &locals_block)
 
 	visited: map[ir.Label]struct{}
 	defer delete(visited)

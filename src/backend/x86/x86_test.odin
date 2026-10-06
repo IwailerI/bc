@@ -68,15 +68,17 @@ tests: []struct {
 			return a + b;
 		}
 		`, `
-		mov.q [rsp - 0x8], rdi
-		mov.q [rsp - 0x10], rsi
 		mov rax, rsp
+		sub rax, 0x18
+		mov.q r8, [rsp - 0x18]
 		sub rax, 8
-		mov rdi, rax
-		sub rax, 8
-		mov rsi, rax
-		mov.q rdi, [rdi]
-		mov.q rsi, [rsi]
+		mov.q r9, [rsp - 0x20]
+		mov.q [rsp - 0x18], 0
+		mov.q [rsp - 0x20], 0
+		mov.q [r8], rdi
+		mov.q [r9], rsi
+		mov.q rdi, [r8]
+		mov.q rsi, [r9]
 		add rdi, rsi
 		mov rax, rdi
 		ret

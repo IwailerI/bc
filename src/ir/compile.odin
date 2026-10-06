@@ -273,9 +273,17 @@ compile_func :: proc(s: ^State, func: ^ast.FuncDef) {
 	// Register args
 	reserve(&s.args, len(func.args))
 	for arg in func.args {
-		id := Local(new_id(s))
-		s.local_names[arg.name] = id
-		append(&s.args, id)
+		// temporary with the VALUE of the argument
+		arg_id := Local(new_id(s))
+
+		// temporary with the ADDRESS of an alloc, where arg_id will be written
+		alloc_id := Local(new_id(s))
+
+		s.local_names[arg.name] = alloc_id
+
+		append(&s.args, arg_id)
+		append(&s.locals, StackAlloc{id = alloc_id, size = 1})
+		push(&s, Store{addr = alloc_id, val = arg_id})
 	}
 
 	// Register locals and labels

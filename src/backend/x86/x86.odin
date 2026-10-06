@@ -111,7 +111,10 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 			case x86.GPR64: s.allocated_regs |= {val}
 			case StackSlot:
 				sl := val
-				sl += delta
+				if sl >= 0 {
+					// negative slot is an allocated function argument, don't break those
+					sl += delta
+				}
 				s.stack_size = max(s.stack_size, sl + 1)
 				s.locals[key] = sl
 			case: panic("bad allocation value")

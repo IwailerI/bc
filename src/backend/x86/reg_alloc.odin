@@ -49,14 +49,23 @@ RegState :: struct {
 func_reg_alloc :: proc(interference: passes.Interference, locals: []ir.Local, args: []ir.Local) -> map[ir.Local]Slot {
 	res: map[ir.Local]Slot
 
-	for arg, idx in args[:min(len(args), 6)] {
-		reg := ARG_REGISTERS[idx]
-		if slice.contains(REG_ALLOC_SEQ[:], reg) {
-			res[arg] = ARG_REGISTERS[idx]
+	reg_args := min(len(args), len(ARG_REGISTERS))
+
+	for arg, idx in args[:reg_args] {
+		if !slice.contains(REG_ALLOC_SEQ[:], ARG_REGISTERS[idx]) {
+			continue
 		}
+
+		res[arg] = ARG_REGISTERS[idx]
+	}
+
+	for arg, idx in args[reg_args:] {
+		res[arg] = -StackSlot(idx + 1)
 	}
 
 	reg_alloc(interference, locals, &res)
+
+	log.debugf("reg alloc: %#w", res)
 
 	return res
 }
