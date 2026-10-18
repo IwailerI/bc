@@ -8,6 +8,7 @@ import "core:strings"
 import "core:terminal/ansi"
 import "core:testing"
 import "src:ir"
+import "vendor:wasm/WebGL"
 
 do_test_interference :: proc(t: ^testing.T, func: ir.FuncDef, want: [][2]ir.Local) {
 	{
@@ -240,5 +241,39 @@ test_interference_branch :: proc(t: ^testing.T) {
 			},
 		},
 		want = {{1, 2}},
+	)
+}
+
+@(test)
+test_interference_abs :: proc(t: ^testing.T) {
+	do_test_interference(
+		t,
+		func = ir.FuncDef {
+			id = 1000,
+			args = {2},
+			locals = {{id = 3, size = 1}},
+			blocks = {
+				{
+					label = 10,
+					data = {
+						ir.Store{addr = ir.Local(3), val = ir.Local(2)},
+						ir.Load{dst = 4, addr = ir.Local(3)},
+						ir.Instr1{dst = 5, op = .COPY, val = ir.Word(0)},
+						ir.Instr2{dst = 6, lhs = ir.Local(4), op = .LT, rhs = ir.Local(5)},
+					},
+					action = ir.ActionCond{cond = ir.Local(6), non_zero_block = 20, zero_block = 30},
+				},
+				{
+					label = 20,
+					data = {
+						ir.Load{dst = 10, addr = ir.Local(3)},
+						ir.Instr1{dst = ir.Local(11), op = .NEG, val = ir.Local(10)},
+					},
+					action = ir.ActionReturn(ir.Local(11)),
+				},
+				{label = 30, data = {ir.Load{dst = 13, addr = ir.Local(3)}}, action = ir.ActionReturn(ir.Local(13))},
+			},
+		},
+		want = {{2, 3}, {4, 5}, {3, 5}, {3, 4}, {3, 6}},
 	)
 }
