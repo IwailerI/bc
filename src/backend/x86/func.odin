@@ -1,6 +1,7 @@
 #+private
 package x86
 
+import "core:log"
 import "core:rexcode/isa/x86"
 
 import "src:ir"
@@ -30,8 +31,6 @@ import "src:ir"
 // SPECIAL
 // RSP = stack pointer
 
-// TODO: shift stack frame on entry/return so that locals will not overflow the 128B red zone.
-
 @(rodata)
 CALLEE_SAVED_REGISTERS := [?]x86.GPR64{.RBX, .RBP, .R12, .R13, .R14, .R15}
 
@@ -43,117 +42,167 @@ CALLER_SAVED_REGISTERS := [?]x86.GPR64{.RSI, .RDI, .R8, .R9, .R10, .R11}
 ARG_REGISTERS := [?]x86.GPR64{.RDI, .RSI, .RDX, .RCX, .R8, .R9}
 
 emit_func_prologue :: proc(s: ^FuncCompilerState) {
-	s.rp_slot = 0
-	s.first_saved_register = 0
-	s.saved_registers = {}
-	s.first_local_alloc = 0
-	s.first_stack_temp = 0
-
-	// TODO: rewrite this func
-
-	// each arg > 6 must be above RSP
-	s.rp_slot -= max(0, len(s.func.args) - 6)
-
-	// each stack allocated local must be above RSP
+	allocs_size: StackSlot = 0
 	for local in s.func.locals {
-		s.rp_slot -= StackSlot(local.size)
+		allocs_size += StackSlot(local.size)
 	}
 
-	// each
+	stack_temps: StackSlot = 0
+	for _, slot in s.locals {
+		stack_slot := slot.(StackSlot) or_continue
+		stack_temps = max(stack_temps, stack_slot + 1)
+	}
 
-	// tracks which stack slots were initialized
-	slots_init: map[Slot]struct{}
-	defer delete(slots_init)
-
-	// StackSlot(1) up to StackSlot(6) = callee saved registers
-	// next slots: locals
-	REG_SAVE_START :: RP_SLOT + 1
-
-	saved_regs := StackSlot(0)
+	clear(&s.saved_registers)
 	for reg, idx in CALLEE_SAVED_REGISTERS {
-		if reg not_in s.allocated_regs {
-			continue
+		if reg in s.allocated_regs {
+			append(&s.saved_registers, reg)
 		}
-
-		x86.emit_mov(&s.instr_buf, stack_slot_mem(REG_SAVE_START + saved_regs), reg)
-		slots_init[REG_SAVE_START + saved_regs] = {}
-		saved_regs += 1
 	}
 
-	locals_start := REG_SAVE_START + saved_regs
+	s.rp_slot = -(allocs_size + stack_temps + len(s.saved_registers))
 
-	// write register arguments to stack
-	for arg, idx in s.func.args[:min(len(s.func.args), len(ARG_REGISTERS))] {
-		src := ARG_REGISTERS[idx]
-		dst := s.locals[arg]
+	stack_slot_init: map[StackSlot]struct{}
+	defer delete(stack_slot_init)
 
-		if src == dst {
-			continue
+	// we are moving RSP so that all local allocs and stack temps will be above RSP.
+	// otherwise, we may overflow the 128b redzone
+	x86.emit_sub(&s.instr_buf, x86.GPR64.RSP, -i32(s.rp_slot * 8))
+
+	s.first_saved_register = s.rp_slot + 1
+	for reg, idx in s.saved_registers {
+		slot := s.first_saved_register + idx
+		x86.emit_mov(&s.instr_buf, stack_slot_mem(slot), reg)
+		stack_slot_init[slot] = {}
+	}
+
+	s.first_local_alloc = s.first_saved_register + len(s.saved_registers)
+
+	// no need to zero out temporaries
+	s.first_stack_temp = s.first_local_alloc + allocs_size
+
+	// remap stack slots
+	// <0 => arg => add s.rp_slot
+	// >=0 => local => add s.first_stack_temp
+	for id, slot in s.locals {
+		stack_slot := slot.(StackSlot) or_continue
+		if stack_slot < 0 {
+			stack_slot += s.rp_slot
+		} else {
+			stack_slot += s.first_stack_temp
 		}
-
-		slots_init[dst] = {}
-		emit_mov_slots(s, dst, src)
+		s.locals[id] = stack_slot
 	}
 
 	if len(s.func.locals) > 0 {
 		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.GPR64.RSP)
-		cur_rax := StackSlot(0)
+		rax := StackSlot(0)
 
+		write_rsp_offset :: proc(
+			s: ^FuncCompilerState,
+			cur_rax: ^StackSlot,
+			slot_init: ^map[StackSlot]struct{},
+			dst: Slot,
+			offset: StackSlot,
+		) {
+			if cur_rax^ != offset {
+				delta := i32(offset - cur_rax^) * -8
+				if delta < 0 {
+					x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, -delta)
+				} else {
+					x86.emit_add(&s.instr_buf, x86.GPR64.RAX, delta)
+				}
+			}
+			cur_rax^ = offset
+
+			emit_mov_slots(s, dst, .RAX)
+			if ss, ok := dst.(StackSlot); ok {
+				slot_init[ss] = {}
+			}
+		}
+
+		offset := s.first_local_alloc + allocs_size
 		// write pointers to locals
-		local_offset := StackSlot(0)
-		for alloc in s.func.locals {
-			want_rax := locals_start + local_offset
-
-			x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, i32(want_rax - cur_rax) * 8)
-			cur_rax = want_rax
-			emit_mov_slots(s, s.locals[alloc.id], .RAX)
-			slots_init[s.locals[alloc.id]] = {}
-
-			local_offset += StackSlot(alloc.size)
+		#reverse for alloc in s.func.locals {
+			offset -= StackSlot(alloc.size)
+			write_rsp_offset(s, &rax, &stack_slot_init, s.locals[alloc.id], offset)
 		}
 	}
 
-	locals_size: uint
-	for alloc in s.func.locals {
-		locals_size += alloc.size
-	}
+	// write arguments
+	register_args := s.func.args[:min(len(s.func.args), len(ARG_REGISTERS))]
+	stack_args := s.func.args[len(register_args):]
 
-	// zero out local memory
-	for idx in 0 ..< StackSlot(locals_size) {
-		slot := locals_start + idx
-		if slot in slots_init {
+	for arg, idx in register_args {
+		src := ARG_REGISTERS[idx]
+		dst := s.locals[arg]
+		if src == dst {
 			continue
 		}
 
-		x86.emit_mov(&s.instr_buf, stack_slot_mem(slot), 0)
+		emit_mov_slots(s, dst, src)
+		if ss, ok := dst.(StackSlot); ok {
+			stack_slot_init[ss] = {}
+		}
+	}
+
+	for arg, idx in stack_args {
+		src := -StackSlot(idx + 1)
+		dst := s.locals[arg]
+		if src == dst {
+			continue
+		}
+
+		emit_mov_slots(s, dst, src)
+		if ss, ok := dst.(StackSlot); ok {
+			stack_slot_init[ss] = {}
+		}
+	}
+
+	// zero out locals
+	for offset in 0 ..< allocs_size {
+		slot := s.first_local_alloc + offset
+		if slot in stack_slot_init {
+			continue
+		}
+		emit_mov_to_stack(s, ir.Word(0), slot)
 	}
 }
 
 emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
+	log.infof("emitting call: %w", c)
+
+	// note that we are using redzone here
+	REDZONE_BYTES :: 128
+	#assert(len(ARG_REGISTERS) + len(CALLER_SAVED_REGISTERS) <= REDZONE_BYTES)
+
+	ensure(
+		len(ARG_REGISTERS) + len(CALLEE_SAVED_REGISTERS) + max(0, len(c.args) - len(ARG_REGISTERS)) <= REDZONE_BYTES,
+		"call stack arguments overflows redzone",
+	)
+
 	// save registers
+
 	// TODO: only save registers that are live at callsite
-	saved_registers: [dynamic; 6]x86.GPR64
+	next_free_slot := StackSlot(1)
+	saved_registers: [dynamic; len(CALLER_SAVED_REGISTERS)]x86.GPR64
 	for reg in CALLER_SAVED_REGISTERS {
 		if reg not_in s.allocated_regs {
 			continue
 		}
-		x86.emit_mov(&s.instr_buf, stack_slot_mem(s.stack_size + len(saved_registers)), reg)
+		x86.emit_mov(&s.instr_buf, stack_slot_mem(next_free_slot), reg)
 		append(&saved_registers, reg)
+		next_free_slot += 1
 	}
 
 	stack_args: int = max(len(c.args) - len(ARG_REGISTERS), 0)
-	first_arg := s.stack_size + len(saved_registers)
 
-	// align frame to 16 bytes
-	if frame_size := len(saved_registers) + stack_args + 1; frame_size % 2 != 0 {
-		first_arg += 1
-	}
+	// save call target to RAX
+	call_target := next_free_slot
+	next_free_slot += 1
+	emit_mov_to_stack(s, c.f, call_target)
 
-	// reserve slot for stack pointer
-	rp_slot := first_arg + stack_args
-
-	// pass arguments
-
+	// pass register arguments
 	// A = possibly allocated
 	// S = scratch
 	// RAX is required to move an arbitrary operand
@@ -164,27 +213,37 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	// arg5  R8   A
 	// arg6  R9   A
 
-	switch {
-	case len(c.args) >= 6:
-		emit_mov_to_stack(s, c.args[5], first_arg)
-		fallthrough
-	case len(c.args) >= 5:
-		emit_mov_to_stack(s, c.args[4], first_arg + 1)
-		fallthrough
-	case len(c.args) >= 2:
-		emit_mov_to_stack(s, c.args[1], first_arg + 2)
-		fallthrough
-	case len(c.args) >= 1:
-		emit_mov_to_stack(s, c.args[0], first_arg + 3)
-		fallthrough
-	}
+	first_saved_register := next_free_slot
+	arg_slot := next_free_slot
 
 	switch {
 	case len(c.args) >= 6:
-		x86.emit_mov(&s.instr_buf, x86.GPR64.R9, stack_slot_mem(first_arg))
+		emit_mov_to_stack(s, c.args[5], arg_slot)
+		arg_slot += 1
 		fallthrough
 	case len(c.args) >= 5:
-		x86.emit_mov(&s.instr_buf, x86.GPR64.R8, stack_slot_mem(first_arg + 1))
+		emit_mov_to_stack(s, c.args[4], arg_slot)
+		arg_slot += 1
+		fallthrough
+	case len(c.args) >= 2:
+		emit_mov_to_stack(s, c.args[1], arg_slot)
+		arg_slot += 1
+		fallthrough
+	case len(c.args) >= 1:
+		emit_mov_to_stack(s, c.args[0], arg_slot)
+		arg_slot += 1
+		fallthrough
+	}
+
+	arg_slot = first_saved_register
+	switch {
+	case len(c.args) >= 6:
+		x86.emit_mov(&s.instr_buf, x86.GPR64.R9, stack_slot_mem(arg_slot))
+		arg_slot += 1
+		fallthrough
+	case len(c.args) >= 5:
+		x86.emit_mov(&s.instr_buf, x86.GPR64.R8, stack_slot_mem(arg_slot))
+		arg_slot += 1
 		fallthrough
 	case len(c.args) >= 4:
 		emit_mov_to_gpr(s, c.args[3], .RCX)
@@ -193,23 +252,37 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 		emit_mov_to_gpr(s, c.args[2], .RDX)
 		fallthrough
 	case len(c.args) >= 2:
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RSI, stack_slot_mem(first_arg + 2))
+		x86.emit_mov(&s.instr_buf, x86.GPR64.RSI, stack_slot_mem(arg_slot))
+		arg_slot += 1
 		fallthrough
 	case len(c.args) >= 1:
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RDI, stack_slot_mem(first_arg + 3))
+		x86.emit_mov(&s.instr_buf, x86.GPR64.RDI, stack_slot_mem(arg_slot))
+		arg_slot += 1
 		fallthrough
 	}
 
-	for arg, idx in c.args[min(len(ARG_REGISTERS), len(c.args)):] {
-		emit_mov_to_stack(s, arg, first_arg + (len(c.args) - idx - 1))
+	// align the frame to 16 bytes if needed
+	if frame_size := next_free_slot + stack_args - s.rp_slot; frame_size % 2 != 0 {
+		next_free_slot += 1
 	}
 
-	// save call target to RAX
-	emit_mov_to_gpr(s, c.f, .RAX)
+	// pass stack arguments
+	#reverse for arg in c.args[min(len(ARG_REGISTERS), len(c.args)):] {
+		emit_mov_to_stack(s, arg, next_free_slot)
+		next_free_slot += 1
+	}
 
-	x86.emit_sub(&s.instr_buf, x86.GPR64.RSP, i32(rp_slot - 1) * 8)
-	x86.emit_call(&s.instr_buf, x86.GPR64.RAX)
-	x86.emit_add(&s.instr_buf, x86.GPR64.RSP, i32(rp_slot - 1) * 8)
+	rp_slot := next_free_slot
+	log.infof("new rp slot = %w", rp_slot)
+
+	if rp_slot - 1 != 0 {
+		x86.emit_sub(&s.instr_buf, x86.GPR64.RSP, i32(rp_slot - 1) * 8)
+	}
+
+	x86.emit_call(&s.instr_buf, stack_slot_mem(call_target - (rp_slot - 1)))
+	if rp_slot - 1 != 0 {
+		x86.emit_add(&s.instr_buf, x86.GPR64.RSP, i32(rp_slot - 1) * 8)
+	}
 
 	// save return value if required
 	ret_value_slot := s.locals[c.dst]
@@ -225,7 +298,7 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 			continue
 		}
 
-		x86.emit_mov(&s.instr_buf, reg, stack_slot_mem(s.stack_size + idx))
+		x86.emit_mov(&s.instr_buf, reg, stack_slot_mem(first_saved_register + idx))
 	}
 }
 
@@ -235,18 +308,11 @@ emit_ret :: proc(s: ^FuncCompilerState, v: ir.Operand) {
 	}
 
 	// restore callee-saved registers
-	RP_SLOT :: StackSlot(0)
-	REG_SAVE_START :: RP_SLOT + 1
-
-	loaded_regs := StackSlot(0)
-	for reg, idx in CALLEE_SAVED_REGISTERS {
-		if reg not_in s.allocated_regs {
-			continue
-		}
-
-		x86.emit_mov(&s.instr_buf, reg, stack_slot_mem(REG_SAVE_START + loaded_regs))
-		loaded_regs += 1
+	for reg, idx in s.saved_registers {
+		x86.emit_mov(&s.instr_buf, reg, stack_slot_mem(s.first_saved_register + idx))
 	}
 
+	// make sure that RSP points to s.rp_slot
+	x86.emit_add(&s.instr_buf, x86.GPR64.RSP, -i32(s.rp_slot * 8))
 	x86.emit_ret(&s.instr_buf)
 }

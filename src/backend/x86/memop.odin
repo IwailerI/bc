@@ -17,10 +17,10 @@ emit_op_load :: proc(s: ^FuncCompilerState, addr: ir.Operand, dst: ir.Local) {
 			}
 	case ir.Global: switch dst in s.locals[dst] {
 			case x86.GPR64:
-				emit_mov_r64_global(&s.instr_buf, x86.GPR64.RAX, s.globals[addr])
+				emit_mov_r64_global(s, x86.GPR64.RAX, addr)
 				x86.emit_mov(&s.instr_buf, dst, x86.mem64(x86.mem_base_only(x86.RAX)))
 			case StackSlot:
-				emit_mov_r64_global(&s.instr_buf, x86.GPR64.RAX, s.globals[addr])
+				emit_mov_r64_global(s, x86.GPR64.RAX, addr)
 				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
 				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
 			}
@@ -88,7 +88,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 		case ir.Global:
 			// *imm = &global
-			emit_mov_r64_global(&s.instr_buf, x86.GPR64.RDX, s.globals[val])
+			emit_mov_r64_global(s, x86.GPR64.RDX, val)
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 
 		case x86.GPR64: // *imm = reg
@@ -102,7 +102,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 	case ir.Global:
 		// *global = <something>
-		emit_mov_r64_global(&s.instr_buf, x86.GPR64.RAX, s.globals[addr])
+		emit_mov_r64_global(s, x86.GPR64.RAX, addr)
 		dst := x86.mem64(x86.mem_base_only(x86.RAX))
 
 		switch val in rich(s, val) {
@@ -113,7 +113,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 		case ir.Global:
 			// *global = &global
-			emit_mov_r64_global(&s.instr_buf, x86.GPR64.RDX, s.globals[val])
+			emit_mov_r64_global(s, x86.GPR64.RDX, val)
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 
 		case x86.GPR64: // *global = reg
@@ -136,7 +136,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 		case ir.Global:
 			// *reg = &global
-			emit_mov_r64_global(&s.instr_buf, x86.GPR64.RDX, s.globals[val])
+			emit_mov_r64_global(s, x86.GPR64.RDX, val)
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 
 		case x86.GPR64: // *reg = reg
@@ -161,7 +161,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 		case ir.Global:
 			// *stack_slot = &global
-			emit_mov_r64_global(&s.instr_buf, x86.GPR64.RDX, s.globals[val])
+			emit_mov_r64_global(s, x86.GPR64.RDX, val)
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 
 		case x86.GPR64: // *stack_slot = reg

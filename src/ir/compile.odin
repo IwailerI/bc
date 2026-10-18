@@ -243,6 +243,8 @@ destroy_func_state :: proc(s: ^FuncState) -> FuncDef {
 
 	if len(s.cur_block) > 0 {
 		append(&s.blocks, Block{label = Label(new_id(s)), data = s.cur_block[:]})
+	} else {
+		delete(s.cur_block)
 	}
 
 	id := gid.id

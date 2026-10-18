@@ -5,7 +5,6 @@ import "src:ir"
 Pass :: enum {
 	COMPONENTS,
 	PRED,
-	LIFETIMES,
 	INTERFERENCE,
 	LOCALS,
 }
@@ -14,7 +13,6 @@ Pass :: enum {
 REQUIREMENTS := [Pass]bit_set[Pass] {
 	.COMPONENTS   = NEED_COMPONENTS,
 	.PRED         = NEED_PRED,
-	.LIFETIMES    = NEED_LIFETIMES,
 	.INTERFERENCE = NEED_INTERFERENCE,
 	.LOCALS       = NEED_LOCALS,
 }
@@ -27,13 +25,11 @@ BlockGraph :: struct {
 	// NEED_COMPONENTS
 	components:     Components,
 	component_of:   ComponentOf,
+	component_cons: ComponentCons,
 	component_pred: ComponentPred,
 
 	// NEED_PRED
 	pred:           Pred,
-
-	// NEED_LIFETIMES:
-	lifetimes:      Lifetimes,
 
 	// NEED_INTERFERENCE
 	interference:   Interference,
@@ -70,13 +66,8 @@ compute :: proc(func: ir.FuncDef, req: bit_set[Pass]) -> BlockGraph {
 	}
 
 	if .COMPONENTS in req {
-		g.components, g.component_of, g.component_pred = compute_components(g)
+		g.components, g.component_of, g.component_cons, g.component_pred = compute_components(g)
 		g.set |= NEED_COMPONENTS
-	}
-
-	if .LIFETIMES in req {
-		g.lifetimes = compute_lifetimes(g)
-		g.set |= NEED_LIFETIMES
 	}
 
 	if .INTERFERENCE in req {
@@ -90,10 +81,10 @@ compute :: proc(func: ir.FuncDef, req: bit_set[Pass]) -> BlockGraph {
 destroy_block_graph_val :: proc(g: BlockGraph) {
 	destroy_pred(g.pred)
 	destroy_component_of(g.component_of)
-	destroy_component_pred(g.component_pred)
+	destroy_component_cons(g.component_cons)
+	destroy_component_cons(g.component_pred)
 	destroy_components(g.components)
 	destroy_interference(g.interference)
-	destroy_lifetimes(g.lifetimes)
 	delete(g.locals)
 	delete(g.blocks)
 }

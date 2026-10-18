@@ -9,9 +9,8 @@ eq :: proc(got, want: string, comment_prefix := "") {
 
 	if s != "" {
 		log.errorf("diff:\n%s", s)
+		delete(s)
 	}
-
-	delete(s)
 }
 
 line_diff :: proc(
@@ -61,7 +60,6 @@ line_diff :: proc(
 	}
 
 	sb := strings.builder_make()
-	defer strings.builder_destroy(&sb)
 
 	i, j := 0, 0
 	for i < ng && j < nw {

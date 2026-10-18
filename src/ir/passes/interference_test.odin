@@ -3,112 +3,26 @@
 package passes
 
 import "core:log"
+import "core:slice"
+import "core:strings"
+import "core:terminal/ansi"
 import "core:testing"
 import "src:ir"
-@(test)
-test_interference :: proc(t: ^testing.T) {
-	want_inter := map[[2]ir.Local]struct{} {
-		{5, 6} = {},
-		{5, 7} = {},
-		{5, 8} = {},
-		{5, 9} = {},
-		{5, 10} = {},
-		{5, 11} = {},
-		{5, 12} = {},
-		{5, 13} = {},
-		{5, 14} = {},
-		{6, 7} = {},
-		{6, 8} = {},
-		{6, 9} = {},
-		{6, 10} = {},
-		{6, 11} = {},
-		{6, 12} = {},
-		{6, 13} = {},
-		{6, 14} = {},
-		{6, 15} = {},
-		{7, 8} = {},
-		{7, 9} = {},
-		{7, 10} = {},
-		{7, 11} = {},
-		{8, 9} = {},
-		{11, 12} = {},
-		{11, 13} = {},
-		{12, 13} = {},
-		{14, 15} = {},
-		{14, 16} = {},
-		{14, 17} = {},
-		{14, 18} = {},
-		{15, 16} = {},
-	}
-	defer delete(want_inter)
 
-	// external $3 = "putchar"
-	//
-	// func $2(%5, %6): ; printnt(n, b)
-	//     stack %5[1] ; arg n
-	//     stack %6[1] ; arg b
-	//     stack %7[1] ; local a
-	//
-	// @14:
-	//     %8 = LOAD %5
-	//     %9 = LOAD %6
-	//     %10 = %8 DIV %9
-	//     %7 STORE %10
-	//
-	//     cond %10 nz=@12 z=@27
-	//
-	// @12:
-	//     %11 = LOAD $2
-	//     %12 = LOAD %7
-	//     %13 = LOAD %6
-	//     _ = CALL %11(%12, %13)
-	//
-	// @27:
-	//     %14 = LOAD $3
-	//     %15 = LOAD %5
-	//     %16 = LOAD %6
-	//     %17 = %15 MOD %16
-	//     %18 = %17 ADD 48
-	//     _ = CALL %14(%18)
-	//     ret
-	func := ir.FuncDef {
-		id     = 2,
-		args   = {5, 6},
-		locals = {{id = 5, size = 1}, {id = 6, size = 1}, {id = 7, size = 1}},
-		blocks = {
-			{
-				label = 14,
-				data = {
-					ir.Load{dst = 8, addr = ir.Local(5)},
-					ir.Load{dst = 9, addr = ir.Local(6)},
-					ir.Instr2{dst = 10, op = .DIV, lhs = ir.Local(8), rhs = ir.Local(9)},
-					ir.Store{addr = ir.Local(7), val = ir.Local(10)},
-				},
-				action = ir.ActionCond{cond = ir.Local(10), non_zero_block = 12, zero_block = 27},
-			},
-			{
-				label = 12,
-				data = {
-					ir.Load{dst = 11, addr = ir.Global(2)},
-					ir.Load{dst = 12, addr = ir.Local(7)},
-					ir.Load{dst = 13, addr = ir.Local(6)},
-					ir.Call{f = ir.Local(11), args = {ir.Local(12), ir.Local(13)}},
-				},
-				action = ir.ActionJump(27),
-			},
-			{
-				label = 27,
-				data = {
-					ir.Load{dst = 14, addr = ir.Global(3)},
-					ir.Load{dst = 15, addr = ir.Local(5)},
-					ir.Load{dst = 16, addr = ir.Local(6)},
-					ir.Instr2{dst = 17, op = .MOD, lhs = ir.Local(15), rhs = ir.Local(16)},
-					ir.Instr2{dst = 18, op = .ADD, lhs = ir.Local(17), rhs = ir.Word('0')},
-					ir.Call{f = ir.Local(14), args = {ir.Local(18)}},
-				},
-				action = ir.ActionReturn(nil),
-			},
-		},
+do_test_interference :: proc(t: ^testing.T, func: ir.FuncDef, want: [][2]ir.Local) {
+	{
+		sb: strings.Builder
+		ir.wprint(strings.to_stream(&sb), func)
+		log.debugf("====== IR ======\n%s", strings.to_string(sb))
+		strings.builder_destroy(&sb)
+	}
+
+	wantm: map[[2]ir.Local]struct{}
+	defer delete(wantm)
+
+	for val in want {
+		testing.expectf(t, val.x != val.y, "bad interference expected: %d <-> %d", val.x, val.y)
+		wantm[{min(val.x, val.y), max(val.x, val.y)}] = {}
 	}
 
 	g := compute(func, NEED_INTERFERENCE)
@@ -117,20 +31,199 @@ test_interference :: proc(t: ^testing.T) {
 	inter := g.interference
 
 	log.debugf("computed interference:")
-	for key in inter {
-		log.debugf("%%%d <-> %%%d", key.x, key.y)
+	{
+		keys: [dynamic][2]ir.Local
+		defer delete(keys)
+
+		for key in inter {
+			append(&keys, key)
+		}
+
+		slice.sort_by(keys[:], proc(lhs, rhs: [2]ir.Local) -> bool {
+			if lhs.x != rhs.x {
+				return lhs.x < rhs.x
+			}
+			return lhs.y < rhs.y
+		})
+
+		for key in keys {
+			log.debugf("%%%d <-> %%%d", key.x, key.y)
+		}
 	}
 
 	log.debugf("diff:")
-	for key in want_inter {
+	for key in wantm {
 		if key not_in inter {
-			log.errorf("%%%d <-> %%%d (missing)", key.x, key.y)
+			PREFIX :: ansi.CSI + ansi.FG_BRIGHT_WHITE + ";" + ansi.BG_RED + ansi.SGR
+			SUFFIX :: ansi.CSI + ansi.RESET + ansi.SGR
+
+			log.errorf("%%%d <-> %%%d %s(missing)%s", key.x, key.y, PREFIX, SUFFIX)
 		}
 	}
 
 	for key in inter {
-		if key not_in want_inter {
-			log.errorf("%%%d <-> %%%d (extra)", key.x, key.y)
+		if key not_in wantm {
+			PREFIX :: ansi.CSI + ansi.FG_BRIGHT_WHITE + ";" + ansi.BG_GREEN + ansi.SGR
+			SUFFIX :: ansi.CSI + ansi.RESET + ansi.SGR
+
+			log.errorf("%%%d <-> %%%d %s(extra)%s", key.x, key.y, PREFIX, SUFFIX)
 		}
 	}
+}
+
+// TODO: add test with unused local and unused argument
+
+@(test)
+test_interference_realistic :: proc(t: ^testing.T) {
+	// 	printn(n,b) {
+	// 		extrn putchar;
+	// 		auto a;
+	//
+	// 		if(a=n/b) /* assignment, not test for equality */
+	// 			printn(a, b); /* recursive */
+	// 		putchar(n%b + '0');
+	// 	}
+
+	// func $1(%3, %5):
+	//    stack %4[1]
+	//    stack %6[1]
+	//    stack %7[1]
+	// @14:
+	//    %4 STORE %3
+	//    %6 STORE %5
+	//    %8 = COPY %7
+	//    %9 = LOAD %4
+	//    %10 = LOAD %6
+	//    %11 = %9 DIV %10
+	//    %8 STORE %11
+	//    cond %11 nz=@12 z=@13
+	// @12:
+	// @19:
+	//    %15 = COPY $1
+	//    %16 = LOAD %7
+	//    %17 = LOAD %6
+	//    %18 = CALL %15(%16, %17)
+	// @13:
+	// @27:
+	//    %20 = COPY $2
+	//    %21 = LOAD %4
+	//    %22 = LOAD %6
+	//    %23 = %21 MOD %22
+	//    %24 = COPY 48
+	//    %25 = %23 ADD %24
+	//    %26 = CALL %20(%25)
+	//    ret
+
+	func := ir.FuncDef {
+		id     = 1,
+		args   = {3, 5},
+		locals = {{id = 4, size = 1}, {id = 6, size = 1}, {id = 7, size = 1}},
+		blocks = {
+			{
+				label = 14,
+				data = {
+					ir.Store{addr = ir.Local(4), val = ir.Local(3)},
+					ir.Store{addr = ir.Local(6), val = ir.Local(5)},
+					ir.Instr1{dst = 8, val = ir.Local(7), op = .COPY},
+					ir.Load{addr = ir.Local(4), dst = 9},
+					ir.Load{addr = ir.Local(6), dst = 10},
+					ir.Instr2{dst = 11, lhs = ir.Local(9), rhs = ir.Local(10), op = .DIV},
+					ir.Store{addr = ir.Local(8), val = ir.Local(11)},
+				},
+				action = ir.ActionCond{cond = ir.Local(11), non_zero_block = 12, zero_block = 13},
+			},
+			{label = 12, action = ir.ActionJump(19)},
+			{
+				label = 19,
+				data = {
+					ir.Instr1{dst = 15, val = ir.Global(1), op = .COPY},
+					ir.Load{addr = ir.Local(7), dst = 16},
+					ir.Load{addr = ir.Local(6), dst = 17},
+					ir.Call{dst = 18, f = ir.Local(15), args = {ir.Local(16), ir.Local(17)}},
+				},
+				action = ir.ActionJump(13),
+			},
+			{label = 13, action = ir.ActionJump(27)},
+			{
+				label = 27,
+				data = {
+					ir.Instr1{dst = 20, val = ir.Global(2), op = .COPY},
+					ir.Load{addr = ir.Local(4), dst = 21},
+					ir.Load{addr = ir.Local(6), dst = 22},
+					ir.Instr2{dst = 23, lhs = ir.Local(21), rhs = ir.Local(22), op = .MOD},
+					ir.Instr1{dst = 24, val = ir.Word('0'), op = .COPY},
+					ir.Instr2{dst = 25, lhs = ir.Local(23), rhs = ir.Local(24), op = .ADD},
+					ir.Call{dst = 26, f = ir.Local(20), args = {ir.Local(25)}},
+				},
+				action = ir.ActionReturn(nil),
+			},
+		},
+	}
+
+	do_test_interference(
+		t,
+		func = func,
+		want = {
+			{4, 8},
+			{6, 8},
+			{6, 9},
+			{7, 9},
+			{4, 10},
+			{7, 10},
+			{9, 10},
+			{4, 11},
+			{6, 10},
+			{6, 11},
+			{6, 16},
+			{7, 11},
+			{15, 16},
+			{16, 17},
+			{20, 21},
+			{20, 22},
+			{20, 23},
+			{21, 22},
+			{21, 23},
+			{22, 23},
+			{23, 24},
+			{24, 25},
+			{3, 6},
+			{5, 6},
+			{15, 17},
+			{4, 18},
+			{8, 9},
+			{20, 24},
+			{6, 21},
+			{6, 7},
+			{4, 17},
+			{6, 17},
+			{8, 11},
+		},
+	)
+}
+
+@(test)
+test_interference_branch :: proc(t: ^testing.T) {
+	do_test_interference(
+		t,
+
+		//  return (x < 0) ? -x : x
+		func = ir.FuncDef {
+			id = 1000,
+			args = {1},
+			blocks = {
+				{
+					label = 100,
+					data = {ir.Instr2{dst = 2, op = .LT, lhs = ir.Local(1), rhs = ir.Word(0)}},
+					action = ir.ActionCond{cond = ir.Local(2), zero_block = 200, non_zero_block = 300},
+				},
+				{label = 200, action = ir.ActionReturn(ir.Local(1))},
+				{
+					label = 300,
+					data = {ir.Instr1{dst = ir.Local(3), op = .NEG, val = ir.Local(1)}},
+					action = ir.ActionReturn(ir.Local(3)),
+				},
+			},
+		},
+		want = {{1, 2}},
+	)
 }

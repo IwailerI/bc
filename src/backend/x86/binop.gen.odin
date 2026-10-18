@@ -68,18 +68,18 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case in_range(lhs, -2147483648, 2147483647):
-				emit_mov_r64_global(&s.instr_buf, s.locals[dst].(x86.GPR64), s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), rhs.(ir.Global))
 				x86.emit_add_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(lhs.(ir.Word))))
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -176,17 +176,17 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case in_range(rhs, -2147483648, 2147483647):
-				emit_mov_r64_global(&s.instr_buf, s.locals[dst].(x86.GPR64), s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), lhs.(ir.Global))
 				x86.emit_add_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(rhs.(ir.Word))))
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -197,15 +197,15 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -215,12 +215,12 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, s.locals[dst].(x86.GPR64), s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), lhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -231,7 +231,7 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, s.locals[dst].(x86.GPR64), s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), lhs.(ir.Global))
 				x86.emit_add_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
@@ -240,7 +240,7 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -287,13 +287,13 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, s.locals[dst].(x86.GPR64), s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), rhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -404,7 +404,7 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, s.locals[dst].(x86.GPR64), s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), rhs.(ir.Global))
 				x86.emit_add_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
@@ -414,7 +414,7 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -538,14 +538,14 @@ emit_op_sub :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -591,14 +591,14 @@ emit_op_sub :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -609,15 +609,15 @@ emit_op_sub :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -627,14 +627,14 @@ emit_op_sub :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -645,14 +645,14 @@ emit_op_sub :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -682,14 +682,14 @@ emit_op_sub :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -754,14 +754,14 @@ emit_op_sub :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_sub_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -867,14 +867,14 @@ emit_op_mul :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -920,14 +920,14 @@ emit_op_mul :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -938,15 +938,15 @@ emit_op_mul :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -956,14 +956,14 @@ emit_op_mul :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -974,14 +974,14 @@ emit_op_mul :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -1011,14 +1011,14 @@ emit_op_mul :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1083,14 +1083,14 @@ emit_op_mul :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_imul_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1199,7 +1199,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
@@ -1207,7 +1207,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1257,7 +1257,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1265,7 +1265,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1277,17 +1277,17 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1297,7 +1297,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1305,7 +1305,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1317,7 +1317,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1325,7 +1325,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1359,7 +1359,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
@@ -1367,7 +1367,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1439,7 +1439,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
@@ -1447,7 +1447,7 @@ emit_op_div :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1560,7 +1560,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RDX)
 			}
@@ -1568,7 +1568,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1618,7 +1618,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1626,7 +1626,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1638,17 +1638,17 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RDX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1658,7 +1658,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1666,7 +1666,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1678,7 +1678,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1686,7 +1686,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_cqo(&s.instr_buf)
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
@@ -1720,7 +1720,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RDX)
 			}
@@ -1728,7 +1728,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1800,7 +1800,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RDX)
 			}
@@ -1808,7 +1808,7 @@ emit_op_mod :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
 				x86.emit_cqo(&s.instr_buf)
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_idiv_r64(&s.instr_buf, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1918,14 +1918,14 @@ emit_op_shift_l :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -1971,14 +1971,14 @@ emit_op_shift_l :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
@@ -1989,15 +1989,15 @@ emit_op_shift_l :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -2007,14 +2007,14 @@ emit_op_shift_l :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
@@ -2025,14 +2025,14 @@ emit_op_shift_l :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
@@ -2062,14 +2062,14 @@ emit_op_shift_l :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -2134,14 +2134,14 @@ emit_op_shift_l :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shl_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -2247,14 +2247,14 @@ emit_op_shift_r :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -2300,14 +2300,14 @@ emit_op_shift_r :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
@@ -2318,15 +2318,15 @@ emit_op_shift_r :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -2336,14 +2336,14 @@ emit_op_shift_r :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
@@ -2354,14 +2354,14 @@ emit_op_shift_r :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
@@ -2391,14 +2391,14 @@ emit_op_shift_r :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -2463,14 +2463,14 @@ emit_op_shift_r :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Loc
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_shr_r64(&s.instr_buf, .RAX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -2580,7 +2580,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2589,7 +2589,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2645,7 +2645,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
@@ -2654,7 +2654,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
@@ -2667,8 +2667,8 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2676,8 +2676,8 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2689,7 +2689,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
@@ -2698,7 +2698,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
@@ -2711,7 +2711,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
@@ -2720,7 +2720,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
@@ -2756,7 +2756,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2765,7 +2765,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2844,7 +2844,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2853,7 +2853,7 @@ emit_op_lt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setl_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2973,7 +2973,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -2982,7 +2982,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3038,7 +3038,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
@@ -3047,7 +3047,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
@@ -3060,8 +3060,8 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3069,8 +3069,8 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3082,7 +3082,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
@@ -3091,7 +3091,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
@@ -3104,7 +3104,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
@@ -3113,7 +3113,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
@@ -3149,7 +3149,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3158,7 +3158,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3237,7 +3237,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3246,7 +3246,7 @@ emit_op_le :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setle_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3366,7 +3366,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3375,7 +3375,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3431,7 +3431,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
@@ -3440,7 +3440,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
@@ -3453,8 +3453,8 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3462,8 +3462,8 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3475,7 +3475,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
@@ -3484,7 +3484,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
@@ -3497,7 +3497,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
@@ -3506,7 +3506,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
@@ -3542,7 +3542,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3551,7 +3551,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3630,7 +3630,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3639,7 +3639,7 @@ emit_op_gt :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setg_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3759,7 +3759,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3768,7 +3768,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3824,7 +3824,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
@@ -3833,7 +3833,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
@@ -3846,8 +3846,8 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3855,8 +3855,8 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3868,7 +3868,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
@@ -3877,7 +3877,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
@@ -3890,7 +3890,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
@@ -3899,7 +3899,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
@@ -3935,7 +3935,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -3944,7 +3944,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4023,7 +4023,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4032,7 +4032,7 @@ emit_op_ge :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setge_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4152,7 +4152,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4161,7 +4161,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4217,7 +4217,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
@@ -4226,7 +4226,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
@@ -4239,8 +4239,8 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4248,8 +4248,8 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4261,7 +4261,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
@@ -4270,7 +4270,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
@@ -4283,7 +4283,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
@@ -4292,7 +4292,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
@@ -4328,7 +4328,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4337,7 +4337,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4416,7 +4416,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4425,7 +4425,7 @@ emit_op_eq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_sete_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4545,7 +4545,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4554,7 +4554,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4610,7 +4610,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
@@ -4619,7 +4619,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RDX, i64(rhs.(ir.Word)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
@@ -4632,8 +4632,8 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4641,8 +4641,8 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4654,7 +4654,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
@@ -4663,7 +4663,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RDX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
@@ -4676,7 +4676,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
@@ -4685,7 +4685,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RDX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
@@ -4721,7 +4721,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4730,7 +4730,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4809,7 +4809,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4818,7 +4818,7 @@ emit_op_neq :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RDX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RDX, rhs.(ir.Global))
 				x86.emit_cmp_r64_r64(&s.instr_buf, .RAX, .RDX)
 				x86.emit_setne_r8(&s.instr_buf, .AL)
 				x86.emit_movzx_r64_r8(&s.instr_buf, .RDX, .AL)
@@ -4934,14 +4934,14 @@ emit_op_and :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -4987,14 +4987,14 @@ emit_op_and :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -5005,15 +5005,15 @@ emit_op_and :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -5023,14 +5023,14 @@ emit_op_and :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -5041,14 +5041,14 @@ emit_op_and :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -5078,14 +5078,14 @@ emit_op_and :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -5150,14 +5150,14 @@ emit_op_and :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_and_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -5263,14 +5263,14 @@ emit_op_or :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -5316,14 +5316,14 @@ emit_op_or :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .IMM, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -5334,15 +5334,15 @@ emit_op_or :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -5352,14 +5352,14 @@ emit_op_or :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -5370,14 +5370,14 @@ emit_op_or :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
-				emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[lhs.(ir.Global)])
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
 				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot)))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
@@ -5407,14 +5407,14 @@ emit_op_or :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,
@@ -5479,14 +5479,14 @@ emit_op_or :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) {
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
 				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot)))
-				emit_mov_r64_global(&s.instr_buf, .RCX, s.globals[rhs.(ir.Global)])
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
 				x86.emit_or_r64_r64(&s.instr_buf, .RAX, .RCX)
 				x86.emit_mov_m64_r64(
 					&s.instr_buf,

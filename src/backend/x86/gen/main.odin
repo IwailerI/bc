@@ -251,7 +251,7 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			lhs_ref = "i64(lhs.(ir.Word))"
 		case .GLOBAL:
 			lhs_type = "global"
-			lhs_ref = "s.globals[lhs.(ir.Global)]"
+			lhs_ref = "lhs.(ir.Global)"
 			lhs_global = true
 		case .STACK:
 			lhs_type = "m64"
@@ -267,7 +267,7 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			rhs_ref = "i64(rhs.(ir.Word))"
 		case .GLOBAL:
 			rhs_type = "global"
-			rhs_ref = "s.globals[rhs.(ir.Global)]"
+			rhs_ref = "rhs.(ir.Global)"
 			rhs_global = true
 		case .STACK:
 			rhs_type = "m64"
@@ -334,21 +334,16 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 		args := strings.join(arguments[:], ", ")
 
 		prefix := "x86."
+		arg1 := "&s.instr_buf"
 		if has_globals {
 			prefix = ""
+			arg1 = "s"
 		}
 
 		if len(args) == 0 {
-			fmt.wprintfln(w, "\t%semit_%s(&s.instr_buf)", prefix, x86.mnemonic_to_string(i.m, true))
+			fmt.wprintfln(w, "\t%semit_%s(%s)", prefix, x86.mnemonic_to_string(i.m, true), arg1)
 		} else {
-			fmt.wprintfln(
-				w,
-				"\t%semit_%s_%s(&s.instr_buf, %s)",
-				prefix,
-				x86.mnemonic_to_string(i.m, true),
-				params,
-				args,
-			)
+			fmt.wprintfln(w, "\t%semit_%s_%s(%s, %s)", prefix, x86.mnemonic_to_string(i.m, true), params, arg1, args)
 		}
 	}
 }

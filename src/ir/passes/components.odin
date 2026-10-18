@@ -5,9 +5,10 @@ import "src:ir"
 NEED_COMPONENTS: bit_set[Pass] : {.COMPONENTS} | NEED_PRED
 Components :: [][]^ir.Block
 ComponentOf :: map[ir.Label]int
-ComponentPred :: [][]int
+ComponentCons :: [][]int
+ComponentPred :: ComponentCons
 
-compute_components :: proc(g: BlockGraph) -> (Components, ComponentOf, ComponentPred) {
+compute_components :: proc(g: BlockGraph) -> (Components, ComponentOf, ComponentCons, ComponentPred) {
 	DEPS := NEED_COMPONENTS &~ {.COMPONENTS}
 	ensure(g.set & DEPS == DEPS)
 
@@ -100,38 +101,79 @@ compute_components :: proc(g: BlockGraph) -> (Components, ComponentOf, Component
 		}
 	}
 
-	pred_m: map[[2]int]struct{}
-	defer delete(pred_m)
+	cons: ComponentCons
+	{
+		cons_m: map[[2]int]struct{}
+		defer delete(cons_m)
 
-	// TODO
+		cons_tmp: [][dynamic]int = make([dynamic][dynamic]int, len(res))[:]
+		defer {
+			delete(cons_tmp)
+		}
 
-	pred_tmp: [][dynamic]int = make([dynamic][dynamic]int, len(res))[:]
-	defer {
-		delete(pred_tmp)
-	}
+		component_of := idx
 
-	component_of := idx
+		for comp, idx in res {
+			for block in comp {
+				block_cons: []ir.Label
 
-	for comp, idx in res {
-		for block in comp {
-			for pred in g.pred[block.label] {
-				c := component_of[pred]
-				if c == idx || ({idx, c}) in pred_m {
-					continue
+				switch action in block.action {
+				case ir.ActionJump: block_cons = {ir.Label(action)}
+				case ir.ActionCond: block_cons = {action.zero_block, action.non_zero_block}
+				case ir.ActionReturn:
 				}
 
-				append(&pred_tmp[idx], c)
-				pred_m[{idx, c}] = {}
+				for con in block_cons {
+					c := component_of[con]
+					if c == idx || ({idx, c}) in cons_m {
+						continue
+					}
+
+					append(&cons_tmp[idx], c)
+					cons_m[{idx, c}] = {}
+				}
 			}
+		}
+
+		cons = make([dynamic][]int, len(res))[:]
+		for val, idx in cons_tmp {
+			cons[idx] = val[:]
 		}
 	}
 
-	pred: ComponentPred = make([dynamic][]int, len(res))[:]
-	for val, idx in pred_tmp {
-		pred[idx] = val[:]
+	pred: ComponentPred
+	{
+		pred_m: map[[2]int]struct{}
+		defer delete(pred_m)
+
+		pred_tmp: [][dynamic]int = make([dynamic][dynamic]int, len(res))[:]
+		defer {
+			delete(pred_tmp)
+		}
+
+		component_of := idx
+
+		for comp, idx in res {
+			for block in comp {
+				for pred in g.pred[block.label] {
+					c := component_of[pred]
+					if c == idx || ({idx, c}) in pred_m {
+						continue
+					}
+
+					append(&pred_tmp[idx], c)
+					pred_m[{idx, c}] = {}
+				}
+			}
+		}
+
+		pred = make([dynamic][]int, len(res))[:]
+		for val, idx in pred_tmp {
+			pred[idx] = val[:]
+		}
 	}
 
-	return res[:], idx, pred[:]
+	return res[:], idx, cons[:], pred[:]
 }
 
 destroy_components :: proc(c: Components) {
@@ -145,7 +187,7 @@ destroy_component_of :: proc(c: ComponentOf) {
 	delete(c)
 }
 
-destroy_component_pred :: proc(c: ComponentPred) {
+destroy_component_cons :: proc(c: ComponentCons) {
 	for val in c {
 		delete(val)
 	}

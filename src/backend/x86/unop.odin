@@ -11,11 +11,15 @@ emit_op_copy :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: ir.Local) {
 	}
 }
 
+// may clobber RAX
 emit_mov_to_stack :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: StackSlot) {
 	switch val in val {
-	case ir.Word:
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, i64(val))
-		x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+	case ir.Word: if ir.Word(i32(val)) == val {
+				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), i32(0))
+			} else {
+				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, i64(val))
+				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+			}
 	case ir.Local: switch val in s.locals[val] {
 			case x86.GPR64:
 				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, val)
@@ -25,7 +29,7 @@ emit_mov_to_stack :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: StackSlot
 				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
 			}
 	case ir.Global:
-		emit_mov_r64_global(&s.instr_buf, .RAX, s.globals[val])
+		emit_mov_r64_global(s, .RAX, val)
 		x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
 	}
 }
@@ -37,7 +41,7 @@ emit_mov_to_gpr :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: x86.GPR64) 
 			case x86.GPR64: x86.emit_mov(&s.instr_buf, dst, val)
 			case StackSlot: x86.emit_mov(&s.instr_buf, dst, stack_slot_mem(val))
 			}
-	case ir.Global: emit_mov_r64_global(&s.instr_buf, dst, s.globals[val])
+	case ir.Global: emit_mov_r64_global(s, dst, val)
 	}
 }
 

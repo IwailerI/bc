@@ -1,223 +1,511 @@
 package passes
 
 import "core:container/queue"
+import "core:slice"
 import "src:ir"
 
-NEED_INTERFERENCE: bit_set[Pass] : {.INTERFERENCE} | NEED_LIFETIMES
+NEED_INTERFERENCE: bit_set[Pass] : {.INTERFERENCE} | NEED_COMPONENTS | NEED_PRED | NEED_LOCALS
 Interference :: map[[2]ir.Local]struct{}
+
+@(private = "file")
+BlockLocal :: struct {
+	block: ir.Label,
+	local: ir.Local,
+}
+
+@(private = "file")
+ComponentLocal :: struct {
+	component: int,
+	local:     ir.Local,
+}
 
 compute_interference :: proc(g: BlockGraph) -> Interference {
 	DEP := NEED_INTERFERENCE &~ {.INTERFERENCE}
 	ensure(g.set & DEP == DEP)
 
-	fwd_children :: proc(b: ir.Block) -> [dynamic; 2]ir.Label {
-		switch action in b.action {
-		case ir.ActionJump: return {ir.Label(action)}
-		case ir.ActionCond: return {action.non_zero_block, action.zero_block}
-		case ir.ActionReturn: return {}
-		case: return {}
-		}
-	}
+	BIT_FWD :: 1
+	BIT_BWD :: 2
 
-	pair :: proc(lhs, rhs: ir.Local) -> [2]ir.Local {
-		return {min(lhs, rhs), max(lhs, rhs)}
-	}
-
-	interferes :: proc(dst: ^map[[2]ir.Local]struct{}, lhs, rhs: ir.Local) {
-		if lhs == rhs || lhs <= 0 || rhs <= 0 {
-			return
-		}
-
-		dst[pair(lhs, rhs)] = {}
-	}
-
-	do_interference_for :: proc(
+	compute_reachability :: proc(
 		g: BlockGraph,
-		interference: ^map[[2]ir.Local]struct{},
-		block: ^ir.Block,
-		instr_idx: int,
+		roots: []int,
+		cons: [][]int,
+		local: ir.Local,
+		dst: ^map[ComponentLocal]u8,
+		$bit: u8,
 	) {
-		add_interference :: proc(
-			interference: ^map[[2]ir.Local]struct{},
-			local: ir.Local,
-			instr: ir.Instr,
-			dst := true,
-		) {
-			switch instr in instr {
-			case ir.Instr2:
-				if dst { interferes(interference, local, instr.dst) }
-				interferes(interference, local, instr.lhs.(ir.Local) or_else -1)
-				interferes(interference, local, instr.rhs.(ir.Local) or_else -1)
-			case ir.Instr1:
-				if dst { interferes(interference, local, instr.dst) }
-				interferes(interference, local, instr.val.(ir.Local) or_else -1)
-			case ir.Load:
-				if dst { interferes(interference, local, instr.dst) }
-				interferes(interference, local, instr.addr.(ir.Local) or_else -1)
-			case ir.Store:
-				interferes(interference, local, instr.val.(ir.Local) or_else -1)
-				interferes(interference, local, instr.addr.(ir.Local) or_else -1)
-			case ir.Call:
-				if dst { interferes(interference, local, instr.dst) }
-				interferes(interference, local, instr.f.(ir.Local) or_else -1)
-				for arg in instr.args {
-					interferes(interference, local, arg.(ir.Local) or_else -1)
-				}
-			case ir.Phi:
-				if dst { interferes(interference, local, instr.dst) }
-				interferes(interference, local, instr.label_val.(ir.Local) or_else -1)
-				interferes(interference, local, instr.other_val.(ir.Local) or_else -1)
-			}
-		}
+		#assert(bit == BIT_BWD || bit == BIT_FWD)
 
-		i := block.data[instr_idx]
-		local: ir.Local
+		assert(len(roots) > 0)
 
-		switch i in i {
-		case ir.Instr2: local = i.dst
-		case ir.Instr1: local = i.dst
-		case ir.Load: local = i.dst
-		case ir.Call: local = i.dst
-		case ir.Phi: local = i.dst
-		case ir.Store: return // no work to do
-		case: panic("invalid instruction")
-		}
-
-		if local <= 0 {
-			return
-		}
-
-		{
-			lifetimes := g.lifetimes[block.label]
-			lidx := 0
-
-			for idx in instr_idx + 1 ..< len(block.data) {
-				for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx <= idx; lidx += 1 {  }
-				for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx == idx + 1; lidx += 1 {
-					if lifetimes[lidx].local == local {
-						add_interference(interference, local, block.data[idx], dst = false)
-						return
-					}
-				}
-
-				add_interference(interference, local, block.data[idx])
-			}
-
-			for ; lidx < len(lifetimes); lidx += 1 {
-				if lifetimes[lidx].local == local {
-					return
-				}
-			}
-
-			switch action in block.action {
-			case ir.ActionJump:
-			case ir.ActionReturn: interferes(interference, local, action.(ir.Local) or_else -1)
-			case ir.ActionCond: interferes(interference, local, action.cond.(ir.Local) or_else -1)
-			}
-		}
-
-		// Note that initial block is not marked as visited.
-		// This allows automatic handling of loops.
-
-		q: queue.Queue(^ir.Block)
+		q: queue.Queue(int)
 		defer queue.destroy(&q)
-		visited: map[ir.Label]struct{}
-		defer delete(visited)
 
-		for child in fwd_children(block^) {
-			queue.push(&q, g.blocks[child])
-			visited[child] = {}
+		for root in roots {
+			if dst[{local = local, component = root}] & bit != 0 { continue }
+
+			queue.push(&q, root)
+			dst[{local = local, component = root}] |= bit
 		}
 
-		loop: for queue.len(q) > 0 {
-			block := queue.pop_front(&q)
+		for queue.len(q) > 0 {
+			cidx := queue.pop_front(&q)
 
-			lifetimes := g.lifetimes[block.label]
-			lidx := 0
+			for next in cons[cidx] {
+				if dst[{local = local, component = next}] & bit != 0 { continue }
 
-			for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx == 0; lidx += 1 {
-				if lifetimes[lidx].local == local {
-					continue loop
-				}
-			}
-
-			for idx in 0 ..< len(block.data) {
-				for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx <= idx; lidx += 1 {  }
-				for ; lidx < len(lifetimes) && lifetimes[lidx].instr_idx == idx + 1; lidx += 1 {
-					if lifetimes[lidx].local == local {
-						add_interference(interference, local, block.data[idx], dst = false)
-						continue loop
-					}
-				}
-
-				add_interference(interference, local, block.data[idx])
-			}
-
-			for ; lidx < len(lifetimes); lidx += 1 {
-				if lifetimes[lidx].local == local {
-					continue loop
-				}
-			}
-
-			switch action in block.action {
-			case ir.ActionJump:
-			case ir.ActionReturn: interferes(interference, local, action.(ir.Local) or_else -1)
-			case ir.ActionCond: interferes(interference, local, action.cond.(ir.Local) or_else -1)
-			}
-
-			for child in fwd_children(block^) {
-				if child not_in visited {
-					visited[child] = {}
-					queue.push(&q, g.blocks[child])
-				}
+				dst[{local = local, component = next}] |= bit
+				queue.push(&q, next)
 			}
 		}
 	}
 
-	q: queue.Queue(^ir.Block)
+	reachability: map[ComponentLocal]u8
+	defer delete(reachability)
+
+	root_idx := g.component_of[g.func.blocks[0].label]
+	for arg in g.func.args {
+		compute_reachability(g, {root_idx}, g.component_cons, arg, &reachability, BIT_FWD)
+	}
+	for local in g.func.locals {
+		compute_reachability(g, {root_idx}, g.component_cons, local.id, &reachability, BIT_FWD)
+	}
+	for _, block in g.blocks {
+		for instr in block.data {
+			local: ir.Local
+
+			switch instr in instr {
+			case ir.Instr2: local = instr.dst
+			case ir.Instr1: local = instr.dst
+			case ir.Load: local = instr.dst
+			case ir.Store:
+			case ir.Call: local = instr.dst
+			case ir.Phi: local = instr.dst
+			}
+
+			if local > 0 {
+				compute_reachability(g, {g.component_of[block.label]}, g.component_cons, local, &reachability, BIT_FWD)
+			}
+		}
+	}
+
+	block_locals: map[BlockLocal]struct{}
+	defer delete(block_locals)
+
+	for _, block in g.blocks {
+		D :: struct {
+			block_locals: ^map[BlockLocal]struct{},
+			block:        ir.Label,
+		}
+		d := D{&block_locals, block.label}
+
+		extract_block_locals(block^, &d, proc(d: ^D, local: ir.Local) {
+			d.block_locals[{d.block, local}] = {}
+		})
+	}
+
+	roots: [dynamic]int
+	defer delete(roots)
+
+	for local in g.locals {
+		clear(&roots)
+
+		outer: for component, cidx in g.components {
+			for block in component {
+				if (BlockLocal{block.label, local}) in block_locals {
+					append(&roots, cidx)
+					continue outer
+				}
+			}
+		}
+
+		compute_reachability(g, roots[:], g.component_pred, local, &reachability, BIT_BWD)
+	}
+
+	interfering_locals: map[int][dynamic]ir.Local
+	defer {
+		for _, v in interfering_locals {
+			delete(v)
+		}
+		delete(interfering_locals)
+	}
+
+	for cl, v in reachability {
+		if v != BIT_BWD | BIT_FWD {
+			continue
+		}
+		arr := interfering_locals[cl.component]
+		append(&arr, cl.local)
+		interfering_locals[cl.component] = arr
+	}
+
+	res: Interference
+
+	is_last_use := compute_is_last_use(g)
+	defer delete(is_last_use)
+
+	for component, locals in interfering_locals {
+		// for deterministic order (should not affect things)
+		slice.sort(locals[:])
+
+		solve_linear_interference(g, is_last_use, component, locals[:], &res)
+	}
+
+	return res
+}
+
+@(private = "file")
+compute_is_last_use :: proc(g: BlockGraph) -> map[ComponentLocal]struct{} {
+	res: map[ComponentLocal]struct{}
+
+	blacklisted_locals: []map[ir.Local]struct{} = make([dynamic]map[ir.Local]struct{}, len(g.components))[:]
+	defer {
+		for m in blacklisted_locals {
+			delete(m)
+		}
+		delete(blacklisted_locals)
+	}
+
+	q: queue.Queue(int)
 	defer queue.destroy(&q)
 
-	arg_block_data: [dynamic]ir.Instr = make([dynamic]ir.Instr, 0, len(g.func.args))
-	defer delete(arg_block_data)
+	deps_left: [dynamic]int = make([dynamic]int, len(g.components))
+	defer delete(deps_left)
 
-	for local in g.func.locals {
-		append(&arg_block_data, ir.Instr1{dst = local.id, op = .COPY, val = ir.Word(0xfefefefe_fefefefe)})
-	}
-	// for arg in g.func.args {
-	// 	append(&arg_block_data, ir.Instr1{dst = arg, op = .COPY, val = ir.Word(0xcdcdcdcd_cdcdcdcd)})
-	// }
-
-	locals_block := ir.Block {
-		data   = arg_block_data[:],
-		action = ir.ActionJump(g.func.blocks[0].label),
+	for _, cidx in g.components {
+		deps_left[cidx] = len(g.component_cons[cidx])
 	}
 
-	queue.push(&q, &locals_block)
+	for component, cidx in g.components {
+		if deps_left[cidx] == 0 {
+			queue.push(&q, cidx)
+		}
+	}
 
-	visited: map[ir.Label]struct{}
-	defer delete(visited)
-
-	visited[queue.front(&q).label] = {}
-
-	res: map[[2]ir.Local]struct{}
+	locals: map[ir.Local]struct{}
+	defer delete(locals)
 
 	for queue.len(q) > 0 {
-		block := queue.pop_front(&q)
+		cidx := queue.pop_front(&q)
+		component := g.components[cidx]
 
-		for _, instr_idx in block.data {
-			do_interference_for(g, &res, block, instr_idx)
+		for prev in g.component_pred[cidx] {
+			if deps_left[prev] == 1 {
+				queue.push(&q, prev)
+			}
+			deps_left[prev] -= 1
 		}
 
-		for child in fwd_children(block^) {
-			if child in visited {
+		clear(&locals)
+		extract_component_locals(component, &locals, proc(locals: ^map[ir.Local]struct{}, local: ir.Local) {
+			locals[local] = {}
+		})
+
+		// inherit blacklists
+		for dep in g.component_cons[cidx] {
+			for local in blacklisted_locals[dep] {
+				blacklisted_locals[cidx][local] = {}
+			}
+		}
+
+		// all locals die here
+		for local in locals {
+			if local in blacklisted_locals[cidx] {
 				continue
 			}
 
-			queue.push(&q, g.blocks[child])
+			res[{local = local, component = cidx}] = {}
+			blacklisted_locals[cidx][local] = {}
+		}
+
+	}
+
+	first_cidx := g.component_of[g.func.blocks[0].label]
+	for local in g.locals {
+		if local not_in blacklisted_locals[first_cidx] {
+			res[{component = first_cidx, local = local}] = {}
 		}
 	}
 
 	return res
+}
+
+@(private = "file")
+extract_component_locals :: proc(c: []^ir.Block, data: $T, $func: proc(data: T, local: ir.Local)) {
+	for block in c {
+		extract_block_locals(block^, data, func)
+	}
+}
+
+@(private = "file")
+extract_block_locals :: proc(b: ir.Block, data: $T, $func: proc(data: T, local: ir.Local)) {
+	wrapper :: proc(data: T, op: ir.Operand) {
+		local, ok := op.(ir.Local)
+		if !ok {
+			return
+		}
+
+		func(data, local)
+	}
+
+	for instr in b.data {
+		switch instr in instr {
+		case ir.Instr2:
+			wrapper(data, instr.dst)
+			wrapper(data, instr.lhs)
+			wrapper(data, instr.rhs)
+		case ir.Instr1:
+			wrapper(data, instr.dst)
+			wrapper(data, instr.val)
+		case ir.Load:
+			wrapper(data, instr.dst)
+			wrapper(data, instr.addr)
+		case ir.Store:
+			wrapper(data, instr.val)
+			wrapper(data, instr.addr)
+		case ir.Call:
+			wrapper(data, instr.dst)
+			wrapper(data, instr.f)
+			for arg in instr.args {
+				wrapper(data, arg)
+			}
+		case ir.Phi:
+			wrapper(data, instr.dst)
+			wrapper(data, instr.label_val)
+			wrapper(data, instr.other_val)
+		}
+	}
+
+	switch action in b.action {
+	case ir.ActionJump:
+	case ir.ActionReturn: wrapper(data, ir.Operand(action))
+	case ir.ActionCond: wrapper(data, action.cond)
+	}
+}
+
+@(private = "file")
+solve_linear_interference :: proc(
+	g: BlockGraph,
+	is_last_use: map[ComponentLocal]struct{},
+	cidx: int,
+	locals: []ir.Local,
+	dst: ^Interference,
+) {
+	if is_loop(g.components[cidx]) {
+		// everything interferes with everything
+		for lhs, i in locals {
+			for rhs in locals[:i] {
+				dst[{min(lhs, rhs), max(lhs, rhs)}] = {}
+			}
+		}
+
+		return
+	}
+
+	block := g.components[cidx][0]
+
+	Type :: enum u8 {
+		DEFINITION,
+		LAST_USE,
+	}
+	Event :: struct {
+		// happens before instruction idx
+		// for uses inside action idx == len(block.data) and after is len(block.data) +1
+		idx:   int,
+		local: ir.Local,
+		type:  Type,
+	}
+
+	events: [dynamic]Event
+	defer delete(events)
+
+	// add definition events
+	for instr, idx in block.data {
+		dst: ir.Local
+		switch instr in instr {
+		case ir.Instr2: dst = instr.dst
+		case ir.Instr1: dst = instr.dst
+		case ir.Load: dst = instr.dst
+		case ir.Store:
+		case ir.Call: dst = instr.dst
+		case ir.Phi: dst = instr.dst
+		}
+
+		if dst <= 0 {
+			continue
+		}
+
+		append(&events, Event{idx = idx, local = dst, type = .DEFINITION})
+	}
+
+	{
+		last_use_found: map[ir.Local]struct{}
+		defer delete(last_use_found)
+
+		S :: struct {
+			cidx:        int,
+			ev:          ^[dynamic]Event,
+			found:       ^map[ir.Local]struct{},
+			is_last_use: map[ComponentLocal]struct{},
+		}
+		s := S {
+			cidx        = cidx,
+			ev          = &events,
+			found       = &last_use_found,
+			is_last_use = is_last_use,
+		}
+
+		add_last_use :: proc(s: S, op: ir.Operand, idx: int) {
+			local, is_local := op.(ir.Local)
+			if !is_local || local in s.found || (ComponentLocal{s.cidx, local}) not_in s.is_last_use {
+				return
+			}
+
+			s.found[local] = {}
+			append(s.ev, Event{type = .LAST_USE, idx = idx, local = local})
+		}
+
+		switch action in block.action {
+		case ir.ActionJump:
+		case ir.ActionReturn: add_last_use(s, ir.Operand(action), len(block.data) + 1)
+		case ir.ActionCond: add_last_use(s, action.cond, len(block.data) + 1)
+		}
+
+		#reverse for instr, idx in block.data {
+			switch instr in instr {
+			case ir.Instr2:
+				add_last_use(s, instr.dst, idx + 1)
+				add_last_use(s, instr.lhs, idx + 1)
+				add_last_use(s, instr.rhs, idx + 1)
+			case ir.Instr1:
+				add_last_use(s, instr.dst, idx + 1)
+				add_last_use(s, instr.val, idx + 1)
+			case ir.Load:
+				add_last_use(s, instr.addr, idx + 1)
+				add_last_use(s, instr.dst, idx + 1)
+			case ir.Store:
+				add_last_use(s, instr.addr, idx + 1)
+				add_last_use(s, instr.val, idx + 1)
+			case ir.Call:
+				add_last_use(s, instr.dst, idx + 1)
+				add_last_use(s, instr.f, idx + 1)
+				for arg in instr.args {
+					add_last_use(s, arg, idx + 1)
+				}
+			case ir.Phi:
+				add_last_use(s, instr.dst, idx + 1)
+				add_last_use(s, instr.label_val, idx + 1)
+				add_last_use(s, instr.other_val, idx + 1)
+			}
+		}
+	}
+
+	slice.sort_by(events[:], proc(lhs, rhs: Event) -> bool {
+		switch {
+		case lhs.idx != rhs.idx: return lhs.idx < rhs.idx
+		case lhs.type == .LAST_USE && rhs.type == .DEFINITION: return true
+		case: return lhs.local < rhs.local
+		}
+	})
+
+	live_locals: map[ir.Local]struct{}
+	defer delete(live_locals)
+
+	{
+		defined_in_events: map[ir.Local]struct{}
+		defer delete(defined_in_events)
+
+		for ev in events {
+			if ev.type == .DEFINITION {
+				defined_in_events[ev.local] = {}
+			}
+		}
+
+		for local in locals {
+			if local not_in defined_in_events {
+				live_locals[local] = {}
+			}
+		}
+	}
+
+	last_ev_instr_idx: int = -1
+	if len(events) > 0 {
+		last_ev_instr_idx = events[len(events) - 1].idx
+	}
+
+	ev_idx: int = 0
+	for instr_idx := -1; instr_idx <= last_ev_instr_idx; instr_idx += 1 {
+		for ; ev_idx < len(events) && events[ev_idx].idx <= instr_idx; ev_idx += 1 {
+			switch ev := events[ev_idx]; ev.type {
+			case .DEFINITION: live_locals[ev.local] = {}
+			case .LAST_USE: delete_key(&live_locals, ev.local)
+			}
+		}
+
+		for a in live_locals {
+			for b in live_locals {
+				if a >= b {
+					continue
+				}
+				dst[{a, b}] = {}
+			}
+		}
+	}
+}
+
+@(private = "file")
+is_loop :: proc(c: []^ir.Block) -> bool {
+	if len(c) > 1 { return true }
+
+	b := c[0]
+	switch action in b.action {
+	case ir.ActionJump: return ir.Label(action) == b.label
+	case ir.ActionCond: return action.non_zero_block == b.label || action.zero_block == b.label
+	case ir.ActionReturn:
+
+	}
+	return false
+
+}
+
+@(private = "file")
+is_local_used :: proc(l: ir.Local, b: ir.Block) -> bool {
+	switch action in b.action {
+	case ir.ActionJump:
+	case ir.ActionReturn: if action == l { return true }
+	case ir.ActionCond: if action.cond == l { return true }
+	}
+
+	for instr in b.data {
+		switch instr in instr {
+		case ir.Instr2: if instr.lhs == l || instr.rhs == l || instr.dst == l {
+					return true
+				}
+		case ir.Instr1: if instr.val == l || instr.dst == l {
+					return true
+				}
+		case ir.Load: if instr.addr == l || instr.dst == l {
+					return true
+				}
+		case ir.Store: if instr.addr == l || instr.val == l {
+					return true
+				}
+		case ir.Call:
+			if instr.f == l || instr.dst == l {
+				return true
+			}
+			for arg in instr.args {
+				if arg == l {
+					return true
+				}
+			}
+		case ir.Phi: if instr.dst == l || instr.label_val == l || instr.other_val == l {
+					return true
+				}
+		}
+	}
+
+	return false
 }
 
 destroy_interference :: proc(i: Interference) {

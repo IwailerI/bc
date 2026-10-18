@@ -1,5 +1,6 @@
 package x86
 
+import "core:fmt"
 import "core:log"
 import "core:rexcode/isa/x86"
 import "core:strings"
@@ -48,6 +49,7 @@ do_test_compile_func :: proc(t: ^testing.T, src: string, want: string) {
 		delete(s.globals)
 		delete(s.instr_buf)
 		delete(s.label_buf)
+		delete(s.rip_relative_globals)
 	}
 	compile_globals(&s)
 
@@ -64,119 +66,6 @@ do_test_compile_func :: proc(t: ^testing.T, src: string, want: string) {
 
 		testutil.eq(strings.to_string(sb), want, comment_prefix = ";")
 	}
-}
-
-@(test)
-test_compile_add :: proc(t: ^testing.T) {
-	do_test_compile_func(
-		t,
-		`
-		add(a, b) {
-			return a + b;
-		}
-		`,
-		`
-		; r8 := rsp-0x8 (slot 1)
-		mov rax, rsp
-		sub rax, 8
-		mov r8, rax
-
-		; r9 := rsp-0x10 (slot 2)
-		sub rax, 8
-		mov r9, rax
-
-		; zero out slot 1
-		mov.q [rsp - 0x8], 0
-
-		; zero out slot 2
-		mov.q [rsp - 0x10], 0
-
-		; slot 1 = arg1
-		mov.q [r8], rdi
-
-		; slot 2 = arg2
-		mov.q [r9], rsi
-
-		; rdi = arg1
-		mov.q rdi, [r8]
-
-		; rsi = arg2
-		mov.q rsi, [r9]
-
-		; rdi += rsi
-		add rdi, rsi
-
-		; ret rsi
-		mov rax, rdi
-		ret
-		`,
-	)
-}
-
-@(test)
-test_compile_funcs :: proc(t: ^testing.T) {
-	do_test_compile_func(
-		t,
-		`
-		suc(x) {
-			return x + 1;
-		}
-		plus1(x) {
-			return suc(x);
-		}
-		`,
-		`
-		; func suc(x)
-		; rsi = rsp-0x8 (slot 1)
-		mov rax, rsp
-		sub rax, 8
-		mov rsi, rax
-
-		; zero out slot 1
-		mov.q [rsp - 0x8], 0
-
-		; slot 1 = x
-		mov.q [rsi], rdi
-
-		; rdi = x (from slot 1)
-		mov.q rdi, [rsi]
-
-		; rsi = 1
-		movabs rsi, 1
-
-		; rdi += rsi (rdi++)
-		add rdi, rsi
-		
-		; return rdi
-		mov rax, rdi
-		ret
-
-		; func plus1(x)
-		; rsi = rsp - 8 (slot 1)
-		mov rax, rsp
-		sub rax, 8
-		mov rsi, rax
-
-
-		mov.q [rsp - 0x8], 0
-		mov.q [rsi], rdi
-		movabs rdi, 0
-		mov.q rsi, [rsi]
-		mov.q [rsp - 0x10], rsi
-		mov.q [rsp - 0x18], rdi
-		mov rax, rsi
-		mov.q [rsp - 0x40], rax
-		mov.q rdi, [rsp - 0x40]
-		mov rax, rdi
-		sub rsp, 0x20
-		call rax
-		add rsp, 0x20
-		mov rdi, rax
-		mov.q rsi, [rsp - 0x10]
-		mov rax, rdi
-		ret
-		`,
-	)
 }
 
 print_instrs :: proc(t: ^testing.T, sb: ^strings.Builder, instr: []x86.Instruction, labels: []x86.Label_Definition) {
@@ -221,4 +110,110 @@ print_instrs :: proc(t: ^testing.T, sb: ^strings.Builder, instr: []x86.Instructi
 	}
 
 	x86.sbprint(sb, inst_out[:], inst_info[:], labels_out[:])
+
+	if len(relocs) > 0 {
+		fmt.sbprintfln(sb, "\n====== RELOCATIONS ======")
+		for reloc in relocs {
+			fmt.sbprintfln(sb, "%w", reloc)
+		}
+	}
+}
+
+@(test)
+test_compile_add :: proc(t: ^testing.T) {
+	do_test_compile_func(
+		t,
+		`
+		add(a, b) {
+			return a + b;
+		}
+		`,
+		`
+		; function prologue:
+		sub rsp, 0x10
+		mov rax, rsp
+		mov r9, rax
+		add rax, 8
+		mov r8, rax
+		mov.q [rsp + 0x8], 0
+		mov.q [rsp], 0
+		mov.q [r8], rdi
+		mov.q [r9], rsi
+
+		; load args
+		mov.q rdi, [r8]
+		mov.q rsi, [r9]
+
+		; add
+		add rdi, rsi
+
+		; return rdi
+		mov rax, rdi
+		add rsp, 0x10
+		ret
+		`,
+	)
+}
+
+@(test)
+test_compile_funcs :: proc(t: ^testing.T) {
+	do_test_compile_func(
+		t,
+		`
+		suc(x) {
+			return x + 1;
+		}
+		plus1(x) {
+			return suc(x);
+		}
+		`,
+		`
+		; func suc(x)
+		sub rsp, 8
+		mov rax, rsp
+		mov rsi, rax
+		mov.q [rsp], 0
+		mov.q [rsi], rdi
+		mov.q rdi, [rsi]
+		movabs rsi, 1
+		add rdi, rsi
+		mov rax, rdi
+		add rsp, 8
+		ret
+
+		; func plus1(x)
+		sub rsp, 8
+		mov rax, rsp
+		mov rsi, rax
+		mov.q [rsp], 0
+		mov.q [rsi], rdi
+		mov.q rdi, [rip - 0x52]
+		mov.q rsi, [rsi]
+		mov rax, rdi
+		mov.q [rsp - 0x8], rax
+		mov rax, rsi
+		mov.q [rsp - 0x10], rax
+		mov.q rdi, [rsp - 0x10]
+		sub rsp, 0x10
+		call.q [rsp + 0x8]
+		add rsp, 0x10
+		mov rdi, rax
+		mov rax, rdi
+		add rsp, 8
+		ret
+		`,
+	)
+}
+
+@(test)
+test_compile_abs :: proc(t: ^testing.T) {
+	do_test_compile_func(t, `
+		abs(x) {
+			if (x < 0) {
+				return -x;
+			}
+			return x;
+		}
+		`, `
+		`)
 }
