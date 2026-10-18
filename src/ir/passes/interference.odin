@@ -335,7 +335,7 @@ solve_linear_interference :: proc(
 			continue
 		}
 
-		append(&events, Event{idx = idx, local = dst, type = .DEFINITION})
+		append(&events, Event{idx = idx + 1, local = dst, type = .DEFINITION})
 	}
 
 	{
