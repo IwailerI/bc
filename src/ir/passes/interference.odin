@@ -276,6 +276,7 @@ extract_block_locals :: proc(b: ir.Block, data: $T, $func: proc(data: T, local: 
 		}
 	}
 
+	assert(b.action != nil)
 	switch action in b.action {
 	case ir.ActionJump:
 	case ir.ActionReturn: wrapper(data, ir.Operand(action))
@@ -365,6 +366,7 @@ solve_linear_interference :: proc(
 			append(s.ev, Event{type = .LAST_USE, idx = idx, local = local})
 		}
 
+		assert(block.action != nil)
 		switch action in block.action {
 		case ir.ActionJump:
 		case ir.ActionReturn: add_last_use(s, ir.Operand(action), len(block.data) + 1)
@@ -458,18 +460,19 @@ is_loop :: proc(c: []^ir.Block) -> bool {
 	if len(c) > 1 { return true }
 
 	b := c[0]
+	assert(b.action != nil)
 	switch action in b.action {
 	case ir.ActionJump: return ir.Label(action) == b.label
 	case ir.ActionCond: return action.non_zero_block == b.label || action.zero_block == b.label
-	case ir.ActionReturn:
-
+	case ir.ActionReturn: return false
 	}
-	return false
 
+	return false
 }
 
 @(private = "file")
 is_local_used :: proc(l: ir.Local, b: ir.Block) -> bool {
+	assert(b.action != nil)
 	switch action in b.action {
 	case ir.ActionJump:
 	case ir.ActionReturn: if action == l { return true }

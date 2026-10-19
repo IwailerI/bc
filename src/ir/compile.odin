@@ -1,4 +1,4 @@
-#+privateir
+#+private
 package ir
 
 import "core:slice"
@@ -337,6 +337,7 @@ compile_func :: proc(s: ^State, func: ^ast.FuncDef) {
 	push(&s, ActionReturn(nil))
 
 	f := destroy_func_state(&s)
+	cleanup_func(&f)
 	append(&s.funcs, f)
 }
 
@@ -360,7 +361,7 @@ compile_stmt :: proc(s: ^FuncState, stmt: ^ast.Stmt) {
 			else_label := Label(new_id(s))
 			after_label := Label(new_id(s))
 
-			push(s, ActionCond{cond = cond, zero_block = else_label, non_zero_block = else_label})
+			push(s, ActionCond{cond = cond, zero_block = else_label, non_zero_block = then_label})
 			push(s, then_label)
 			compile_stmt(s, data.then_stmt)
 			push(s, ActionJump(after_label))

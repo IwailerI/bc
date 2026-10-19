@@ -38,103 +38,6 @@ tu_from_source :: proc(t: ^testing.T, src: string) -> ir.TranslationUnit {
 	return ir.new_from_ast(res)
 }
 
-do_test_compile_func :: proc(t: ^testing.T, src: string, want: string) {
-	tu := tu_from_source(t, src)
-	defer ir.unit_destroy(tu)
-
-	{
-		sb: strings.Builder
-		defer strings.builder_destroy(&sb)
-
-		irprint.wprint(strings.to_stream(&sb), tu)
-		log.debugf("====== IR ======\n%s", strings.to_string(sb))
-	}
-
-	s := CompilerState {
-		unit = tu,
-	}
-	defer {
-		delete(s.globals)
-		delete(s.instr_buf)
-		delete(s.label_buf)
-		delete(s.rip_relative_globals)
-	}
-	compile_globals(&s)
-
-	for func in tu.funcs {
-		compile_func(&s, func)
-	}
-
-	{
-		sb: strings.Builder
-		defer strings.builder_destroy(&sb)
-		print_instrs(t, &sb, s.instr_buf[:], s.label_buf[:])
-
-		log.debugf("====== ASM ======\n%s", strings.to_string(sb))
-
-		testutil.eq(strings.to_string(sb), want, comment_prefix = ";")
-	}
-}
-
-print_instrs :: proc(t: ^testing.T, sb: ^strings.Builder, instr: []x86.Instruction, labels: []x86.Label_Definition) {
-	sb_temp: strings.Builder
-	defer strings.builder_destroy(&sb_temp)
-
-	buf: []byte = make([dynamic]byte, x86.encode_max_code_size(instr[:]))[:]
-	defer delete(buf)
-
-	relocs: [dynamic]x86.Relocation
-	errs: [dynamic]x86.Error
-
-	defer delete(errs)
-	defer delete(relocs)
-
-	bc, ok := x86.encode(instr, labels, buf, &relocs, &errs)
-	if !ok {
-		log.errorf("print instrs: encode failed:")
-		for err in errs {
-			log.errorf("%w", err)
-		}
-
-		return
-	}
-
-	inst_out: [dynamic]x86.Instruction
-	inst_info: [dynamic]x86.Instruction_Info
-	labels_out: [dynamic]x86.Label_Definition
-
-	defer {
-		delete(inst_out)
-		delete(inst_info)
-		delete(labels_out)
-	}
-
-	bc, ok = x86.decode(buf[:bc], relocs[:], &inst_out, &inst_info, &labels_out, &errs)
-
-	if !ok {
-		log.errorf("print instrs: decode failed:")
-		for err in errs {
-			log.errorf("%w", err)
-		}
-
-		return
-	}
-
-	tokens: [dynamic]x86.Token
-	defer delete(tokens)
-
-	x86.sbprint(&sb_temp, inst_out[:], inst_info[:], labels_out[:], &tokens)
-
-	print_highlighted(sb, strings.to_string(sb_temp), tokens[:])
-
-	if len(relocs) > 0 {
-		fmt.sbprintfln(sb, "\n====== RELOCATIONS ======")
-		for reloc in relocs {
-			fmt.sbprintfln(sb, "%w", reloc)
-		}
-	}
-}
-
 alloc_exec :: proc(size: int) -> []u8 {
 	ptr := posix.mmap(nil, c.size_t(size), {.EXEC, .READ, .WRITE}, {.ANONYMOUS, .PRIVATE})
 	if ptr == posix.MAP_FAILED {
@@ -356,19 +259,21 @@ make_exec_test :: proc "contextless" (
 		}
 }
 
+run_exec_test0 := make_exec_test(0, proc(f: rawptr, args: [0]i64) -> i64 { return (transmute(proc "c" () -> i64)f)() })
+
 run_exec_test1 := make_exec_test(
 	1,
-	proc(f: rawptr, args: [1]i64) -> i64 { return (transmute(proc(a: i64) -> i64)f)(args[0]) },
+	proc(f: rawptr, args: [1]i64) -> i64 { return (transmute(proc "c" (a: i64) -> i64)f)(args[0]) },
 )
 
 run_exec_test2 := make_exec_test(
 	2,
-	proc(f: rawptr, args: [2]i64) -> i64 { return (transmute(proc(a: i64, b: i64) -> i64)f)(args[0], args[1]) },
+	proc(f: rawptr, args: [2]i64) -> i64 { return (transmute(proc "c" (a: i64, b: i64) -> i64)f)(args[0], args[1]) },
 )
 
 run_exec_test3 := make_exec_test(
 	3,
-	proc(f: rawptr, args: [3]i64) -> i64 {return (transmute(proc(a: i64, b: i64, c: i64) -> i64)f)(
+	proc(f: rawptr, args: [3]i64) -> i64 {return (transmute(proc "c" (a: i64, b: i64, c: i64) -> i64)f)(
 			args[0],
 			args[1],
 			args[2],
@@ -376,106 +281,7 @@ run_exec_test3 := make_exec_test(
 )
 
 @(test)
-test_compile_add :: proc(t: ^testing.T) {
-	do_test_compile_func(
-		t,
-		`
-		add(a, b) {
-			return a + b;
-		}
-		`,
-		`
-		; function prologue:
-		sub rsp, 0x10
-		mov rax, rsp
-		mov r9, rax
-		add rax, 8
-		mov r8, rax
-		mov.q [rsp + 0x8], 0
-		mov.q [rsp], 0
-		mov.q [r8], rdi
-		mov.q [r9], rsi
-
-		; load args
-		mov.q rdi, [r8]
-		mov.q rsi, [r9]
-
-		; add
-		add rdi, rsi
-
-		; return rdi
-		mov rax, rdi
-		add rsp, 0x10
-		ret
-		`,
-	)
-}
-
-@(test)
-test_compile_funcs :: proc(t: ^testing.T) {
-	do_test_compile_func(
-		t,
-		`
-		suc(x) {
-			return x + 1;
-		}
-		plus1(x) {
-			return suc(x);
-		}
-		`,
-		`
-		; func suc(x)
-		sub rsp, 8
-		mov rax, rsp
-		mov rsi, rax
-		mov.q [rsp], 0
-		mov.q [rsi], rdi
-		mov.q rdi, [rsi]
-		movabs rsi, 1
-		add rdi, rsi
-		mov rax, rdi
-		add rsp, 8
-		ret
-
-		; func plus1(x)
-		sub rsp, 8
-		mov rax, rsp
-		mov rsi, rax
-		mov.q [rsp], 0
-		mov.q [rsi], rdi
-		mov.q rdi, [rip - 0x52]
-		mov.q rsi, [rsi]
-		mov rax, rdi
-		mov.q [rsp - 0x8], rax
-		mov rax, rsi
-		mov.q [rsp - 0x10], rax
-		mov.q rdi, [rsp - 0x10]
-		sub rsp, 0x10
-		call.q [rsp + 0x8]
-		add rsp, 0x10
-		mov rdi, rax
-		mov rax, rdi
-		add rsp, 8
-		ret
-		`,
-	)
-}
-
-@(test)
-test_compile_abs :: proc(t: ^testing.T) {
-	do_test_compile_func(t, `
-		abs(x) {
-			if (x < 0) {
-				return -x;
-			}
-			return x;
-		}
-		`, `
-		`)
-}
-
-@(test)
-test_exec_add :: proc(t: ^testing.T) {
+test_add :: proc(t: ^testing.T) {
 	run_exec_test2(
 		t,
 		"add (a, b) { return a + b; }",
@@ -492,9 +298,7 @@ test_exec_add :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_exec_abs :: proc(t: ^testing.T) {
-	// FIXME: this can be implemented with ? operator, but phi is not implemented yet
-	// SRC :: "abs (x) { return (x < 0) ? -x : x; }"
+test_abs_if_stmt :: proc(t: ^testing.T) {
 	SRC :: "abs (x) { if (x < 0) return -x; else return x;}"
 	run_exec_test1(
 		t,
@@ -508,5 +312,70 @@ test_exec_abs :: proc(t: ^testing.T) {
 			{i64(1 << 63 - 1), i64(1 << 63 - 1)}, // positive limit
 			{i64(-(1 << 63)), i64(-(1 << 63))}, // negative limit (overflow)
 		},
+	)
+}
+
+@(test)
+test_abs_if_expr :: proc(t: ^testing.T) {
+	SRC :: "abs (x) { return (x < 0) ? -x : x; }"
+	run_exec_test1(
+		t,
+		SRC,
+		{
+			{0, 0},
+			{1, 1},
+			{-1, 1},
+			{-12314, 12314},
+			{12314, 12314},
+			{i64(1 << 63 - 1), i64(1 << 63 - 1)}, // positive limit
+			{i64(-(1 << 63)), i64(-(1 << 63))}, // negative limit (overflow)
+		},
+	)
+}
+
+@(test)
+test_suc :: proc(t: ^testing.T) {
+	run_exec_test1(
+		t,
+		`
+		suc(x) {
+			return x + 1;
+		}
+		`,
+		{
+			{0, 1},
+			{1, 2},
+			{-100, -99},
+			{1 << 63 - 1, (-(1 << 63))}, // overflow
+		},
+	)
+}
+
+@(test)
+test_funcs_no_args :: proc(t: ^testing.T) {
+	run_exec_test0(t, `
+		get42() {
+			return suc(41);
+		}
+		suc(x) {
+			return x + 1;
+		}
+		`, {{42}})
+}
+
+@(test)
+test_funcs :: proc(t: ^testing.T) {
+	run_exec_test2(
+		t,
+		`
+		max(x,y) {
+			return (x + y + abs(x - y)) / 2;
+		}
+		abs(x) {
+			if (x < 0) return -x;
+			return x;
+		}
+		`,
+		{{1, 2, 2}, {2, 1, 2}, {-100, 100, 100}, {0, 0, 0}},
 	)
 }

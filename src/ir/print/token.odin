@@ -199,7 +199,8 @@ emit_block :: proc(dst: ^[dynamic]Token, b: ir.Block) {
 		emit(dst, instr)
 	}
 	switch a in b.action {
-	case ir.ActionJump: push_tokens(dst, Whitespace("\t"), Keyword("jmp"), ir.Label(a), Whitespace("\n"))
+	case ir.ActionJump:
+		push_tokens(dst, Whitespace("\t"), Keyword("jmp"), Whitespace(" "), ir.Label(a), Whitespace("\n"))
 	case ir.ActionReturn:
 		push_tokens(dst, Whitespace("\t"), Keyword("ret"))
 		if a != nil {

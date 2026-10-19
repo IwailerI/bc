@@ -1,5 +1,6 @@
 package passes
 
+import "core:fmt"
 import "src:ir"
 
 NEED_COMPONENTS: bit_set[Pass] : {.COMPONENTS} | NEED_PRED
@@ -13,6 +14,7 @@ compute_components :: proc(g: BlockGraph) -> (Components, ComponentOf, Component
 	ensure(g.set & DEPS == DEPS)
 
 	fwd_children :: proc(g: BlockGraph, b: ir.Block, dst: ^[dynamic]ir.Label) {
+		assert(b.action != nil)
 		switch action in b.action {
 		case ir.ActionJump: append(dst, ir.Label(action))
 		case ir.ActionCond: append(dst, action.non_zero_block, action.zero_block)
@@ -115,11 +117,12 @@ compute_components :: proc(g: BlockGraph) -> (Components, ComponentOf, Component
 
 		for comp, idx in res {
 			for block in comp {
-				block_cons: []ir.Label
+				block_cons: [dynamic; 3]ir.Label
 
+				assert(block.action != nil)
 				switch action in block.action {
-				case ir.ActionJump: block_cons = {ir.Label(action)}
-				case ir.ActionCond: block_cons = {action.zero_block, action.non_zero_block}
+				case ir.ActionJump: append(&block_cons, ir.Label(action))
+				case ir.ActionCond: append(&block_cons, action.zero_block, action.non_zero_block)
 				case ir.ActionReturn:
 				}
 

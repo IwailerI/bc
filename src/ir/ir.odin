@@ -49,7 +49,6 @@ Block :: struct {
 }
 
 BlockAction :: union {
-	// nil = fall through
 	ActionJump,
 	ActionReturn,
 	ActionCond,
@@ -149,4 +148,13 @@ Label :: distinct int
 
 new_from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
 	return #force_inline from_ast(file)
+}
+
+// cleanup_func removes 'fallthrough' actions (action == nil) and replaced them with explicit jumps.
+cleanup_func :: proc(func: ^FuncDef) {
+	for &block, idx in func.blocks[:len(func.blocks) - 1] {
+		if block.action == nil {
+			block.action = ActionJump(func.blocks[idx + 1].label)
+		}
+	}
 }

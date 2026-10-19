@@ -278,3 +278,62 @@ test_interference_abs :: proc(t: ^testing.T) {
 		want = {{2, 3}, {4, 5}, {3, 5}, {3, 4}, {3, 6}},
 	)
 }
+
+@(test)
+test_interference_abs2 :: proc(t: ^testing.T) {
+	// func $1(%2):
+	// 	stack %3[1]
+	// @10:
+	// 	%3 STORE %2
+	// 	%4 = LOAD %3
+	// 	%5 = COPY 0
+	// 	%6 = %4 LT %5
+	// 	cond %6 nz=@7 z=@8
+	// @7:
+	// @13:
+	// 	%11 = LOAD %3
+	// 	%12 = NEG %11
+	// 	ret %12
+	// @14:
+	// 	jmp @9
+	// @8:
+	// @16:
+	// 	%15 = LOAD %3
+	// 	ret %15
+	// @9:
+	// @17:
+	// 	ret
+
+	func := ir.FuncDef {
+		id     = 1,
+		args   = {2},
+		locals = {{id = 3, size = 1}},
+		blocks = {
+			{
+				label = 10,
+				data = {
+					ir.Store{addr = ir.Local(3), val = ir.Local(2)},
+					ir.Load{dst = 4, addr = ir.Local(3)},
+					ir.Instr1{dst = 5, op = .COPY, val = ir.Word(0)},
+					ir.Instr2{dst = 6, lhs = ir.Local(4), op = .LT, rhs = ir.Local(5)},
+				},
+				action = ir.ActionCond{cond = ir.Local(6), non_zero_block = 7, zero_block = 8},
+			},
+			{label = 7},
+			{
+				label = 13,
+				data = {ir.Load{dst = 11, addr = ir.Local(3)}, ir.Instr1{dst = 12, op = .NEG, val = ir.Local(11)}},
+				action = ir.ActionReturn(ir.Local(12)),
+			},
+			{label = 14, action = ir.ActionJump(9)},
+			{label = 8},
+			{label = 16, data = {ir.Load{dst = 15, addr = ir.Local(3)}}, action = ir.ActionReturn(ir.Local(15))},
+			{label = 9},
+			{label = 17, action = ir.ActionReturn(nil)},
+		},
+	}
+
+	ir.cleanup_func(&func)
+
+	do_test_interference(t, func = func, want = {{2, 3}, {4, 5}, {3, 5}, {3, 4}, {3, 6}})
+}

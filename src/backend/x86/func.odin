@@ -67,7 +67,9 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 
 	// we are moving RSP so that all local allocs and stack temps will be above RSP.
 	// otherwise, we may overflow the 128b redzone
-	x86.emit_sub(&s.instr_buf, x86.GPR64.RSP, -i32(s.rp_slot * 8))
+	if s.rp_slot != 0 {
+		x86.emit_sub(&s.instr_buf, x86.GPR64.RSP, -i32(s.rp_slot * 8))
+	}
 
 	s.first_saved_register = s.rp_slot + 1
 	for reg, idx in s.saved_registers {
@@ -109,7 +111,7 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 				delta := i32(offset - cur_rax^) * -8
 				if delta < 0 {
 					x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, -delta)
-				} else {
+				} else if delta > 0 {
 					x86.emit_add(&s.instr_buf, x86.GPR64.RAX, delta)
 				}
 			}
@@ -201,6 +203,7 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	call_target := next_free_slot
 	next_free_slot += 1
 	emit_mov_to_stack(s, c.f, call_target)
+	log.debugf("call target saved to %d", call_target)
 
 	// pass register arguments
 	// A = possibly allocated
@@ -278,7 +281,6 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	if rp_slot - 1 != 0 {
 		x86.emit_sub(&s.instr_buf, x86.GPR64.RSP, i32(rp_slot - 1) * 8)
 	}
-
 	x86.emit_call(&s.instr_buf, stack_slot_mem(call_target - (rp_slot - 1)))
 	if rp_slot - 1 != 0 {
 		x86.emit_add(&s.instr_buf, x86.GPR64.RSP, i32(rp_slot - 1) * 8)
@@ -313,6 +315,8 @@ emit_ret :: proc(s: ^FuncCompilerState, v: ir.Operand) {
 	}
 
 	// make sure that RSP points to s.rp_slot
-	x86.emit_add(&s.instr_buf, x86.GPR64.RSP, -i32(s.rp_slot * 8))
+	if s.rp_slot != 0 {
+		x86.emit_add(&s.instr_buf, x86.GPR64.RSP, -i32(s.rp_slot * 8))
+	}
 	x86.emit_ret(&s.instr_buf)
 }

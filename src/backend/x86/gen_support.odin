@@ -1,7 +1,6 @@
 // This file defines supporting functions for the generated file.
 package x86
 
-import "core:fmt"
 import "core:rexcode/isa/x86"
 
 import "src:ir"
@@ -11,19 +10,18 @@ in_range :: proc "contextless" (val: ir.Operand, lo: i64, hi: i64) -> bool {v :=
 }
 
 emit_mov_r64_global :: proc(s: ^FuncCompilerState, dst: x86.GPR64, src: ir.Global) {
+	operand: x86.Operand
+
 	label := s.globals[src]
 	if src in s.rip_relative_globals {
-		x86.emit_mov(&s.instr_buf, dst, x86.mem64(x86.mem_rip_label(label)))
+		operand = x86.op_mem(x86.mem_rip_label(label), 4)
 	} else {
-		append(
-			&s.instr_buf,
-			x86.Instruction {
-				mnemonic = .MOV,
-				ops = {x86.op_gpr64(dst), x86.op_imm_label(label), {}, {}},
-				operand_count = 2,
-			},
-		)
+		operand = x86.op_imm_label(label)
 	}
+	append(
+		&s.instr_buf,
+		x86.Instruction{mnemonic = .LEA, ops = {x86.op_gpr64(dst), operand, {}, {}}, operand_count = 2},
+	)
 
 }
 
@@ -40,10 +38,4 @@ operand_eq :: proc(s: ^FuncCompilerState, a, b: ir.Operand) -> bool {
 	b, ok_b := b.(ir.Local)
 
 	return ok_a && ok_b && s.locals[a] == s.locals[b]
-}
-
-func_addr_mem :: proc(s: ^FuncCompilerState, g: ir.Global) -> x86.Mem64 {
-	fmt.assertf(g in s.rip_relative_globals, "global %d is not a function", g)
-	label := s.globals[g]
-	return x86.mem64(x86.mem_rip_label(label))
 }
