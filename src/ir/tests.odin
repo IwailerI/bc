@@ -11,6 +11,8 @@ import "src:parser"
 
 B_SOURCE :: #load("testdata/file1.b", string)
 
+// TODO: replace this test
+
 @(test)
 test_compile :: proc(t: ^testing.T) {
 	res, errs := parser.parse(B_SOURCE)
@@ -41,7 +43,7 @@ test_compile :: proc(t: ^testing.T) {
 	tu := from_ast(res)
 
 	strings.builder_reset(&sb)
-	wprint(strings.to_stream(&sb), tu)
+	// irprint.wprint(strings.to_stream(&sb), tu)
 
 	log.debug(strings.to_string(sb))
 }

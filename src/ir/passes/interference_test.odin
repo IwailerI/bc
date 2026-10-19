@@ -7,13 +7,14 @@ import "core:slice"
 import "core:strings"
 import "core:terminal/ansi"
 import "core:testing"
+
 import "src:ir"
-import "vendor:wasm/WebGL"
+import irprint "src:ir/print"
 
 do_test_interference :: proc(t: ^testing.T, func: ir.FuncDef, want: [][2]ir.Local) {
 	{
 		sb: strings.Builder
-		ir.wprint(strings.to_stream(&sb), func)
+		irprint.wprint(strings.to_stream(&sb), func)
 		log.debugf("====== IR ======\n%s", strings.to_string(sb))
 		strings.builder_destroy(&sb)
 	}

@@ -1,6 +1,8 @@
 package x86
 
+import "base:runtime"
 import "core:c"
+import "core:debug/trace"
 import "core:fmt"
 import "core:log"
 import "core:rexcode/isa/x86"
@@ -13,6 +15,7 @@ import "core:testing"
 
 import "src:ast"
 import "src:ir"
+import irprint "src:ir/print"
 import "src:parser"
 import "src:testutil"
 
@@ -43,7 +46,7 @@ do_test_compile_func :: proc(t: ^testing.T, src: string, want: string) {
 		sb: strings.Builder
 		defer strings.builder_destroy(&sb)
 
-		ir.wprint(strings.to_stream(&sb), tu)
+		irprint.wprint(strings.to_stream(&sb), tu)
 		log.debugf("====== IR ======\n%s", strings.to_string(sb))
 	}
 
@@ -213,6 +216,7 @@ make_exec_test :: proc "contextless" (
 ) {
 
 	return proc(t: ^testing.T, src: string, cases: [][PARAMS + 1]i64) {
+			context.assertion_failure_proc = trace.assertion_failure_proc
 
 			// Compile source into x86 assembly
 			s: CompilerState
@@ -270,6 +274,16 @@ make_exec_test :: proc "contextless" (
 				label := s.globals[tu.funcs[0].id]
 				addr := uintptr(raw_data(buf)) + uintptr(s.label_buf[label])
 				func = rawptr(addr)
+			}
+
+			// Print IR for debugging
+			{
+				sb: strings.Builder
+				defer strings.builder_destroy(&sb)
+
+				irprint.wprint(strings.to_stream(&sb), s.unit)
+
+				log.debugf("====== IR ======\n%s", strings.to_string(sb))
 			}
 
 			// Disassemble and print for debugging
