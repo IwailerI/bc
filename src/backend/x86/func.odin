@@ -154,16 +154,7 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 }
 
 emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
-	remap_operand :: proc(s: FuncCompilerState, o: ir.Operand) {
-
-	}
-	remap_slot :: proc(s: Slot, d: StackSlot) -> Slot {
-		if ss, ok := s.(StackSlot); ok {
-			return ss + d
-		}
-		return s
-	}
-
+	// TODO: only save registers that are live at callsite
 	registers_to_save: [dynamic; len(CALLER_SAVED_REGISTERS)]x86.GPR64
 	for reg in CALLER_SAVED_REGISTERS {
 		if reg in s.allocated_regs {
@@ -184,75 +175,37 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	}
 
 	// save call target temporarily
-	emit_mov_slots(s, StackSlot(1), remap_slot(s.locals[c.f], -rp_delta))
-
-	log.infof("emitting call: %w", c)
-
-	// note that we are using redzone here
-	REDZONE_BYTES :: 128
-	#assert(len(ARG_REGISTERS) + len(CALLER_SAVED_REGISTERS) <= REDZONE_BYTES)
-
-	ensure(
-		len(ARG_REGISTERS) + len(CALLEE_SAVED_REGISTERS) + max(0, len(c.args) - len(ARG_REGISTERS)) <= REDZONE_BYTES,
-		"call stack arguments overflows redzone",
-	)
+	emit_mov_to_stack(s, c.f, StackSlot(1)) // TODO: relative to new rp
 
 	// save registers
-
-	// TODO: only save registers that are live at callsite
-	next_free_slot := StackSlot(1)
-	first_saved_register := next_free_slot
-	saved_registers: [dynamic; len(CALLER_SAVED_REGISTERS)]x86.GPR64
-	for reg in CALLER_SAVED_REGISTERS {
-		if reg not_in s.allocated_regs {
-			continue
-		}
-		x86.emit_mov(&s.instr_buf, stack_slot_mem(next_free_slot), reg)
-		append(&saved_registers, reg)
-		next_free_slot += 1
+	first_saved_register := -StackSlot(stack_args) - StackSlot(len(registers_to_save))
+	for reg, idx in registers_to_save {
+		emit_mov_slots(s, first_saved_register + idx, reg)
 	}
-
-	stack_args: int = max(len(c.args) - len(ARG_REGISTERS), 0)
-
-	// save call target to RAX
-	call_target := next_free_slot
-	next_free_slot += 1
-	emit_mov_to_stack(s, c.f, call_target)
-	log.debugf("call target saved to %d", call_target)
 
 	// pass register arguments
 	// A = possibly allocated
 	// S = scratch
-	// RAX is required to move an arbitrary operand
-	// arg1  RDI  A
-	// arg2  RSI  A
-	// arg3  RDX  S
-	// arg4  RCX  S
-	// arg5  R8   A
-	// arg6  R9   A
+	// args[0]  RDI  A
+	// args[1]  RSI  A
+	// args[2]  RDX  S
+	// args[3]  RCX  S
+	// args[4]  R8   A
+	// args[5]  R9   A
+	// N/A      RAX  S
 
-	arg_slot := next_free_slot
+	// mov RAX, RDI; only if RDI is used as argument
+	// mov RDX, RSI; only if RSI is used as argument
+	// mov RCX, R8; only if R8 is used as argument
+	// mov {RDI, RSI, R8}, R9; only if needed
+	// mov {RDI, RSI, R8}, RCX; only if needed
+	// mov {RDI, R8, R9}, RDX; only if needed
+	// mov {RDI, R8, R9}, RAX; only if needed
+	// < fill rest of registers with constants if required >
+	// move RAX
 
-	switch {
-	case len(c.args) >= 6:
-		emit_mov_to_stack(s, c.args[5], arg_slot)
-		arg_slot += 1
-		fallthrough
-	case len(c.args) >= 5:
-		emit_mov_to_stack(s, c.args[4], arg_slot)
-		arg_slot += 1
-		fallthrough
-	case len(c.args) >= 2:
-		emit_mov_to_stack(s, c.args[1], arg_slot)
-		arg_slot += 1
-		fallthrough
-	case len(c.args) >= 1:
-		emit_mov_to_stack(s, c.args[0], arg_slot)
-		arg_slot += 1
-		fallthrough
-	}
+	slot_of: [6]Slot
 
-	arg_slot = first_saved_register
 	switch {
 	case len(c.args) >= 6:
 		x86.emit_mov(&s.instr_buf, x86.GPR64.R9, stack_slot_mem(arg_slot))
