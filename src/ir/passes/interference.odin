@@ -4,7 +4,7 @@ import "core:container/queue"
 import "core:slice"
 import "src:ir"
 
-NEED_INTERFERENCE: bit_set[Pass] : {.INTERFERENCE} | NEED_COMPONENTS | NEED_PRED | NEED_LOCALS
+NEED_INTERFERENCE: bit_set[Pass] : {.INTERFERENCE} | NEED_COMPONENTS | NEED_PRED | NEED_LOCALS | NEED_PHI_ASSIGNMENTS
 Interference :: map[[2]ir.Local]struct{}
 
 @(private = "file")

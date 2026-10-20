@@ -86,6 +86,8 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 	// no need to zero out temporaries
 	s.first_stack_temp = s.first_local_alloc + allocs_size
 
+	s.first_free_slot = 0
+
 	// remap stack slots
 	// <0 => arg => add s.rp_slot
 	// >=0 => local => add s.first_stack_temp
@@ -96,6 +98,7 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 		} else {
 			stack_slot += s.first_stack_temp
 		}
+		s.first_free_slot = max(s.first_free_slot, stack_slot + 1)
 		s.locals[id] = stack_slot
 	}
 
@@ -151,6 +154,38 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 }
 
 emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
+	remap_operand :: proc(s: FuncCompilerState, o: ir.Operand) {
+
+	}
+	remap_slot :: proc(s: Slot, d: StackSlot) -> Slot {
+		if ss, ok := s.(StackSlot); ok {
+			return ss + d
+		}
+		return s
+	}
+
+	registers_to_save: [dynamic; len(CALLER_SAVED_REGISTERS)]x86.GPR64
+	for reg in CALLER_SAVED_REGISTERS {
+		if reg in s.allocated_regs {
+			append(&registers_to_save, reg)
+		}
+	}
+
+	stack_args := max(len(c.args) - len(ARG_REGISTERS), 0)
+
+	new_rp := s.first_free_slot + len(registers_to_save) + stack_args
+	if (new_rp - s.rp_slot) % 2 == 1 {
+		new_rp += 1
+	}
+
+	rp_delta := new_rp - s.rp_slot - 1 // one less then required
+	if rp_delta != 0 {
+		x86.emit_sub_r64_imm32(&s.instr_buf, .RSP, i32(rp_delta * 8))
+	}
+
+	// save call target temporarily
+	emit_mov_slots(s, StackSlot(1), remap_slot(s.locals[c.f], -rp_delta))
+
 	log.infof("emitting call: %w", c)
 
 	// note that we are using redzone here

@@ -98,6 +98,7 @@ FuncCompilerState :: struct {
 	saved_registers:      [dynamic; len(CALLEE_SAVED_REGISTERS)]x86.GPR64,
 	first_local_alloc:    StackSlot,
 	first_stack_temp:     StackSlot,
+	first_free_slot:      StackSlot,
 }
 
 compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {

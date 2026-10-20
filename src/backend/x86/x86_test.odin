@@ -6,6 +6,7 @@ import "core:c"
 import "core:debug/trace"
 import "core:fmt"
 import "core:log"
+import "core:math/rand"
 import "core:rexcode/isa/x86"
 import "core:slice"
 import "core:strconv"
@@ -118,6 +119,10 @@ make_exec_test :: proc "contextless" (
 ) -> (
 	proc(t: ^testing.T, judge: F, src: string, cases: [][PARAMS]i64),
 ) where intrinsics.type_is_proc(F) {
+	CaseIDX :: struct {
+		args: [PARAMS]i64,
+		idx:  int,
+	}
 	return proc(t: ^testing.T, judge: F, src: string, cases: [][PARAMS]i64) {
 			context.assertion_failure_proc = trace.assertion_failure_proc
 
@@ -239,17 +244,38 @@ make_exec_test :: proc "contextless" (
 				return strings.to_string(sb)
 			}
 
-			// Run test cases
-			for &args in cases {
-				args_s := print_ints(args[:])
-				defer delete(args_s)
+			REPS :: 100
 
-				want := CALL(judge, args)
-				res := CALL(transmute(F)func, args)
-				if res == want {
-					log.infof("func(%s) = %d OK", args_s, res)
-				} else {
-					log.errorf("func(%s) = %d, want %d", args_s, res, want)
+			results: map[[2]i64]struct{}
+			defer delete(results)
+
+			cases_idx: []CaseIDX = make([dynamic]CaseIDX, len(cases))[:]
+			defer delete(cases_idx)
+
+			for &c, idx in cases_idx {
+				c.args = cases[idx]
+				c.idx = idx
+			}
+
+			// Run test cases
+			for _ in 0 ..< REPS {
+				rand.shuffle(cases_idx)
+				for tc in cases_idx {
+					tcidx := tc.idx
+					args := tc.args
+					args_s := print_ints(args[:])
+					defer delete(args_s)
+
+					want := CALL(judge, args)
+					res := CALL(transmute(F)func, args)
+					if res != want {
+						r := [2]i64{res, i64(tcidx)}
+
+						if r not_in results {
+							log.errorf("func(%s) = %d, want %d", args_s, res, want)
+							results[r] = {}
+						}
+					}
 				}
 			}
 		}
