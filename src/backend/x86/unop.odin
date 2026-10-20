@@ -63,6 +63,15 @@ emit_mov_slots :: proc(s: ^FuncCompilerState, dst, src: Slot) {
 	}
 }
 
+emit_lea_to_slot :: proc(s: ^FuncCompilerState, dst: Slot, src: StackSlot) {
+	switch dst in dst {
+	case x86.GPR64: x86.emit_lea_r64_m(&s.instr_buf, dst, stack_slot_mem(src).mem)
+	case StackSlot:
+		x86.emit_lea_r64_m(&s.instr_buf, .RAX, stack_slot_mem(src).mem)
+		x86.emit_mov_m64_r64(&s.instr_buf, stack_slot_mem(dst), .RAX)
+	}
+}
+
 emit_op_neg :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: ir.Local) {
 	emit_op_copy(s, val, dst)
 

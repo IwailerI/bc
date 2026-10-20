@@ -118,6 +118,11 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 
 	s.locals = func_reg_alloc(s.graph.interference, s.graph.locals, func.args)
 
+	for _, slot in s.locals {
+		reg := slot.(x86.GPR64) or_continue
+		s.allocated_regs |= {reg}
+	}
+
 	for block, idx in func.blocks {
 		l := isa.label_forward(&s.label_buf)
 		s.labels[block.label] = l
@@ -210,19 +215,9 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 
 		jump_target: ir.Label = -1
 
-		fallthrough_block: ir.Label = -1
-		{
-			idx, ok := label_to_block_idx[label]
-			assert(ok)
-			idx += 1
-			if idx < len(s.func.blocks) {
-				fallthrough_block = s.func.blocks[idx].label
-			}
-		}
-
+		assert(block.action != nil)
 		switch action in block.action {
 		case ir.ActionJump: jump_target = ir.Label(action)
-		case nil: jump_target = fallthrough_block
 		case ir.ActionCond: if action.non_zero_block == action.zero_block {
 					jump_target = action.zero_block
 				} else if action.non_zero_block not_in visited {
@@ -248,19 +243,14 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 
 		}
 
-		if fallthrough_block < 0 {
-			has_fallthrough = true
-			continue
+		if jump_target > 0 {
+			if jump_target not_in visited {
+				visited[jump_target] = {}
+				queue.push_front(&q, jump_target)
+			} else {
+				emit_jump(&s, jump_target)
+			}
 		}
-
-		if fallthrough_block in visited {
-			emit_jump(&s, fallthrough_block)
-			has_fallthrough = false
-			continue
-		}
-
-		visited[fallthrough_block] = {}
-		queue.push_front(&q, fallthrough_block)
 	}
 
 	if has_fallthrough {

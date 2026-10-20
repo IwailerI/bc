@@ -1,5 +1,6 @@
 package x86
 
+import "base:intrinsics"
 import "base:runtime"
 import "core:c"
 import "core:debug/trace"
@@ -22,7 +23,7 @@ import "src:testutil"
 tu_from_source :: proc(t: ^testing.T, src: string) -> ir.TranslationUnit {
 	res, errs := parser.parse(src)
 	for err in errs {
-		log.error("parse error: %w", err)
+		log.errorf("parse error: %w", err)
 	}
 
 	testing.expect_value(t, len(errs), 0)
@@ -113,12 +114,11 @@ print_highlighted :: proc(sb: ^strings.Builder, text: string, tokens: []x86.Toke
 
 make_exec_test :: proc "contextless" (
 	$PARAMS: uint,
-	$CALL: proc(f: rawptr, args: [PARAMS]i64) -> i64,
+	$CALL: proc(f: $F, params: [PARAMS]i64) -> i64,
 ) -> (
-	proc(t: ^testing.T, src: string, cases: [][PARAMS + 1]i64),
-) {
-
-	return proc(t: ^testing.T, src: string, cases: [][PARAMS + 1]i64) {
+	proc(t: ^testing.T, judge: F, src: string, cases: [][PARAMS]i64),
+) where intrinsics.type_is_proc(F) {
+	return proc(t: ^testing.T, judge: F, src: string, cases: [][PARAMS]i64) {
 			context.assertion_failure_proc = trace.assertion_failure_proc
 
 			// Compile source into x86 assembly
@@ -240,18 +240,14 @@ make_exec_test :: proc "contextless" (
 			}
 
 			// Run test cases
-			for &tc in cases {
-				args: [PARAMS]i64
-				copy(args[:], tc[:PARAMS])
-
+			for &args in cases {
 				args_s := print_ints(args[:])
 				defer delete(args_s)
 
-				want := tc[PARAMS]
-
-				res := CALL(func, args)
+				want := CALL(judge, args)
+				res := CALL(transmute(F)func, args)
 				if res == want {
-					log.debugf("func(%s) = %d OK", args_s, res)
+					log.infof("func(%s) = %d OK", args_s, res)
 				} else {
 					log.errorf("func(%s) = %d, want %d", args_s, res, want)
 				}
@@ -259,114 +255,131 @@ make_exec_test :: proc "contextless" (
 		}
 }
 
-run_exec_test0 := make_exec_test(0, proc(f: rawptr, args: [0]i64) -> i64 { return (transmute(proc "c" () -> i64)f)() })
+run_exec_test0 := make_exec_test(0, proc(f: proc "c" () -> i64, args: [0]i64) -> i64 { return f() })
 
-run_exec_test1 := make_exec_test(
-	1,
-	proc(f: rawptr, args: [1]i64) -> i64 { return (transmute(proc "c" (a: i64) -> i64)f)(args[0]) },
-)
+run_exec_test1 := make_exec_test(1, proc(f: proc "c" (x: i64) -> i64, args: [1]i64) -> i64 { return f(args.x) })
 
 run_exec_test2 := make_exec_test(
 	2,
-	proc(f: rawptr, args: [2]i64) -> i64 { return (transmute(proc "c" (a: i64, b: i64) -> i64)f)(args[0], args[1]) },
+	proc(f: proc "c" (x, y: i64) -> i64, args: [2]i64) -> i64 { return f(args.x, args.y) },
 )
 
 run_exec_test3 := make_exec_test(
 	3,
-	proc(f: rawptr, args: [3]i64) -> i64 {return (transmute(proc "c" (a: i64, b: i64, c: i64) -> i64)f)(
-			args[0],
-			args[1],
-			args[2],
-		)},
+	proc(f: proc "c" (x, y, z: i64) -> i64, args: [3]i64) -> i64 { return f(args.x, args.y, args.z) },
 )
 
 @(test)
 test_add :: proc(t: ^testing.T) {
+	add :: proc "c" (a, b: i64) -> i64 {
+		return a + b
+	}
 	run_exec_test2(
 		t,
+		add,
 		"add (a, b) { return a + b; }",
 		{
-			{1, 2, 3},
-			{0, 1, 1},
-			{-100, 24, 24 - 100},
-			{2305988230593, 12341234, 2305988230593 + 12341234},
-			{1, -1, 0},
-			{i64(1 << 63 - 1), 1, i64(-(1 << 63))}, // overflow
-			{i64(-(1 << 63)), -1, i64(1 << 63 - 1)}, // underflow
+			{1, 2},
+			{0, 1},
+			{-100, 24},
+			{2305988230593, 12341234},
+			{1, -1},
+			{i64(1 << 63 - 1), 1}, // overflow
+			{i64(-(1 << 63)), -1}, // underflow
 		},
 	)
 }
 
 @(test)
 test_abs_if_stmt :: proc(t: ^testing.T) {
+	abs :: proc "c" (x: i64) -> i64 {
+		return max(x, -x)
+	}
 	SRC :: "abs (x) { if (x < 0) return -x; else return x;}"
 	run_exec_test1(
 		t,
+		abs,
 		SRC,
 		{
-			{0, 0},
-			{1, 1},
-			{-1, 1},
-			{-12314, 12314},
-			{12314, 12314},
-			{i64(1 << 63 - 1), i64(1 << 63 - 1)}, // positive limit
-			{i64(-(1 << 63)), i64(-(1 << 63))}, // negative limit (overflow)
+			{0},
+			{1},
+			{-1},
+			{-12314},
+			{12314},
+			{i64(1 << 63 - 1)}, // positive limit
+			{i64(-(1 << 63))}, // negative limit (overflow)
 		},
 	)
 }
 
 @(test)
 test_abs_if_expr :: proc(t: ^testing.T) {
+	abs :: proc "c" (x: i64) -> i64 {
+		return max(x, -x)
+	}
 	SRC :: "abs (x) { return (x < 0) ? -x : x; }"
 	run_exec_test1(
 		t,
+		abs,
 		SRC,
 		{
-			{0, 0},
-			{1, 1},
-			{-1, 1},
-			{-12314, 12314},
-			{12314, 12314},
-			{i64(1 << 63 - 1), i64(1 << 63 - 1)}, // positive limit
-			{i64(-(1 << 63)), i64(-(1 << 63))}, // negative limit (overflow)
+			{0},
+			{1},
+			{-1},
+			{-12314},
+			{12314},
+			{i64(1 << 63 - 1)}, // positive limit
+			{i64(-(1 << 63))}, // negative limit (overflow)
 		},
 	)
 }
 
 @(test)
 test_suc :: proc(t: ^testing.T) {
+	suc :: proc "c" (x: i64) -> i64 {
+		return x + 1
+	}
 	run_exec_test1(
 		t,
+		suc,
 		`
 		suc(x) {
 			return x + 1;
 		}
 		`,
 		{
-			{0, 1},
-			{1, 2},
-			{-100, -99},
-			{1 << 63 - 1, (-(1 << 63))}, // overflow
+			{0},
+			{1},
+			{-100},
+			{1 << 63 - 1}, // overflow
 		},
 	)
 }
 
 @(test)
 test_funcs_no_args :: proc(t: ^testing.T) {
-	run_exec_test0(t, `
+	get42 :: proc "c" () -> i64 {
+		return 42
+	}
+	run_exec_test0(t, get42, `
 		get42() {
 			return suc(41);
 		}
 		suc(x) {
 			return x + 1;
 		}
-		`, {{42}})
+		`, {{}})
 }
 
+// THIS TEST IS FLAKY TODO
 @(test)
 test_funcs :: proc(t: ^testing.T) {
+	simple_max :: proc "c" (x, y: i64) -> i64 {
+		return (x + y + abs(x - y)) / 2
+	}
 	run_exec_test2(
 		t,
+		simple_max,
 		`
 		max(x,y) {
 			return (x + y + abs(x - y)) / 2;
@@ -376,6 +389,105 @@ test_funcs :: proc(t: ^testing.T) {
 			return x;
 		}
 		`,
-		{{1, 2, 2}, {2, 1, 2}, {-100, 100, 100}, {0, 0, 0}},
+		{{1, 2}, {2, 1}, {-100, 100}, {0, 0}},
 	)
+}
+
+@(test)
+test_while :: proc(t: ^testing.T) {
+	arhithmetic_sum :: proc "c" (start, stop, step: i64) -> i64 {
+		sum: i64
+		for i := start; i < stop; i += step {
+			sum += i
+		}
+		return sum
+	}
+
+	run_exec_test3(
+		t,
+		arhithmetic_sum,
+		`
+		arithmetic_sum(start, stop, step) {
+			auto i, sum;
+			i = start;
+			sum = 0;
+			while (i < stop) {
+				sum =+ i;
+				i =+ step;
+			}
+			return sum;
+		}
+		`,
+		{{1, 10, 1}, {1, 100, 1}, {1, 100, 3}, {-124, 6346, 21}},
+	)
+
+}
+
+@(test)
+test_10args :: proc(t: ^testing.T) {
+	build_num :: proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10: i64) -> i64 {
+		args := [?]i64{a1, a2, a3, a4, a5, a6, a7, a8, a9, a10}
+
+		acc: i64 = 0
+		for val in args {
+			acc = acc * 10 + val
+		}
+
+		return acc
+	}
+
+	make_exec_test(10, proc(f: proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10: i64) -> i64, p: [10]i64) -> i64 {
+		return f(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9])
+	})(t, build_num, `
+		build_number(a, b, c, d, e, f, g, h, i, j)
+		{
+			auto n;
+
+			n = a;
+			n = n * 10 + b;
+			n = n * 10 + c;
+			n = n * 10 + d;
+			n = n * 10 + e;
+			n = n * 10 + f;
+			n = n * 10 + g;
+			n = n * 10 + h;
+			n = n * 10 + i;
+			n = n * 10 + j;
+
+			return n;
+		}
+	`, {{1, 2, 3, 4, 5, 6, 7, 8, 9, 0}, {3, 1, 6, 1, 7, 3, 7, 4, 2, 6}, {6, 3, 3, 7, 9, 0, 1, 4, 3, 6}})
+}
+
+@(test)
+test_crc :: proc(t: ^testing.T) {
+	SRC :: ```
+		sum(data, len) {
+			auto i, sum;
+
+			i = 0;
+			sum = 0;
+			while (i < len) {
+				sum =+ data[i];
+				i =+ 1;
+			}
+
+			return sum;
+		}
+	```
+
+	checksum :: proc "c" (data_ptr: i64, len: i64) -> i64 {
+		data := slice.from_ptr(transmute([^]i64)data_ptr, int(len))
+		sum: i64 = 0
+
+		for elem in data {
+			sum += elem
+		}
+
+		return sum
+	}
+
+	buf := [?]i64{235, 346, 34, 123, 243, 7, 45, 23, 53, 85, 85, 346, 45, 8}
+
+	run_exec_test2(t, checksum, SRC, {{transmute(i64)(&buf), len(buf)}})
 }

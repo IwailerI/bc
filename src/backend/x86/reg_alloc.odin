@@ -59,10 +59,6 @@ func_reg_alloc :: proc(interference: passes.Interference, locals: []ir.Local, ar
 		res[arg] = ARG_REGISTERS[idx]
 	}
 
-	for arg, idx in args[reg_args:] {
-		res[arg] = -StackSlot(idx + 1)
-	}
-
 	reg_alloc(interference, locals, &res)
 
 	log.debugf("reg alloc: %#w", res)

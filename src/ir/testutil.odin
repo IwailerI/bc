@@ -9,7 +9,7 @@ import "src:parser"
 tu_from_source :: proc(t: ^testing.T, src: string) -> TranslationUnit {
 	res, errs := parser.parse(src)
 	for err in errs {
-		log.error("parse error: %w", err)
+		log.errorf("parse error: %w", err)
 	}
 
 	testing.expect_value(t, len(errs), 0)

@@ -219,10 +219,10 @@ push_jump :: proc(s: ^FuncState, a: BlockAction) {
 }
 
 push_label :: proc(s: ^FuncState, id: Label = UNDEFINED_LABEL) -> Label {
-	label := id
+	id := id
 
 	if id == UNDEFINED_LABEL {
-		label = Label(new_id(s))
+		id = Label(new_id(s))
 	}
 
 	if len(s.cur_block) > 0 {

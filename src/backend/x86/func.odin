@@ -56,7 +56,10 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 	clear(&s.saved_registers)
 	for reg, idx in CALLEE_SAVED_REGISTERS {
 		if reg in s.allocated_regs {
+			log.infof("%s is allocated (saving)", reg)
 			append(&s.saved_registers, reg)
+		} else {
+			log.infof("%s is NOT allocated (NOT saving)", reg)
 		}
 	}
 
@@ -96,38 +99,14 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 		s.locals[id] = stack_slot
 	}
 
-	if len(s.func.locals) > 0 {
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.GPR64.RSP)
-		rax := StackSlot(0)
-
-		write_rsp_offset :: proc(
-			s: ^FuncCompilerState,
-			cur_rax: ^StackSlot,
-			slot_init: ^map[StackSlot]struct{},
-			dst: Slot,
-			offset: StackSlot,
-		) {
-			if cur_rax^ != offset {
-				delta := i32(offset - cur_rax^) * -8
-				if delta < 0 {
-					x86.emit_sub(&s.instr_buf, x86.GPR64.RAX, -delta)
-				} else if delta > 0 {
-					x86.emit_add(&s.instr_buf, x86.GPR64.RAX, delta)
-				}
-			}
-			cur_rax^ = offset
-
-			emit_mov_slots(s, dst, .RAX)
-			if ss, ok := dst.(StackSlot); ok {
-				slot_init[ss] = {}
-			}
-		}
-
-		offset := s.first_local_alloc + allocs_size
-		// write pointers to locals
-		#reverse for alloc in s.func.locals {
-			offset -= StackSlot(alloc.size)
-			write_rsp_offset(s, &rax, &stack_slot_init, s.locals[alloc.id], offset)
+	offset := s.first_local_alloc + allocs_size
+	// write pointers to locals
+	#reverse for alloc in s.func.locals {
+		offset -= StackSlot(alloc.size)
+		dst := s.locals[alloc.id]
+		emit_lea_to_slot(s, dst, offset)
+		if ss, ok := dst.(StackSlot); ok {
+			stack_slot_init[ss] = {}
 		}
 	}
 
@@ -149,7 +128,7 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 	}
 
 	for arg, idx in stack_args {
-		src := -StackSlot(idx + 1)
+		src := s.rp_slot - StackSlot(idx + 1)
 		dst := s.locals[arg]
 		if src == dst {
 			continue
@@ -187,6 +166,7 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 
 	// TODO: only save registers that are live at callsite
 	next_free_slot := StackSlot(1)
+	first_saved_register := next_free_slot
 	saved_registers: [dynamic; len(CALLER_SAVED_REGISTERS)]x86.GPR64
 	for reg in CALLER_SAVED_REGISTERS {
 		if reg not_in s.allocated_regs {
@@ -216,7 +196,6 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	// arg5  R8   A
 	// arg6  R9   A
 
-	first_saved_register := next_free_slot
 	arg_slot := next_free_slot
 
 	switch {
