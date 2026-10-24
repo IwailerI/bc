@@ -13,7 +13,7 @@ emit_op_load :: proc(s: ^FuncCompilerState, addr: ir.Operand, dst: ir.Local) {
 			case StackSlot:
 				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, i64(addr))
 				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
-				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 			}
 	case ir.Global: switch dst in s.locals[dst] {
 			case x86.GPR64:
@@ -22,7 +22,7 @@ emit_op_load :: proc(s: ^FuncCompilerState, addr: ir.Operand, dst: ir.Local) {
 			case StackSlot:
 				emit_mov_r64_global(s, x86.GPR64.RAX, addr)
 				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
-				x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 			}
 	case ir.Local: switch addr in s.locals[addr] {
 			case x86.GPR64: switch dst in s.locals[dst] {
@@ -38,16 +38,16 @@ emit_op_load :: proc(s: ^FuncCompilerState, addr: ir.Operand, dst: ir.Local) {
 							x86.GPR64.RAX,
 							x86.mem64(x86.mem_base_only(x86.Register(addr) | x86.REG_GPR64)),
 						)
-						x86.emit_mov(&s.instr_buf, stack_slot_mem(dst), x86.GPR64.RAX)
+						x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 					}
 			case StackSlot: switch dst in s.locals[dst] {
 					case x86.GPR64:
-						x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(addr))
+						x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(s, addr))
 						x86.emit_mov(&s.instr_buf, dst, x86.mem64(x86.mem_base_only(x86.RAX)))
 					case StackSlot:
-						x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(addr))
+						x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(s, addr))
 						x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
-						x86.emit_mov(&s.instr_buf, stack_slot_mem(addr), x86.GPR64.RAX)
+						x86.emit_mov(&s.instr_buf, stack_slot_mem(s, addr), x86.GPR64.RAX)
 					}
 			}
 	}
@@ -96,7 +96,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 		case StackSlot:
 			// *imm = stack_slot
-			x86.emit_mov(&s.instr_buf, x86.GPR64.RDX, stack_slot_mem(val))
+			x86.emit_mov(&s.instr_buf, x86.GPR64.RDX, stack_slot_mem(s, val))
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 		}
 
@@ -121,7 +121,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 		case StackSlot:
 			// *global = stack_slot
-			x86.emit_mov(&s.instr_buf, x86.GPR64.RDX, stack_slot_mem(val))
+			x86.emit_mov(&s.instr_buf, x86.GPR64.RDX, stack_slot_mem(s, val))
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 		}
 
@@ -144,13 +144,13 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 		case StackSlot:
 			// *reg = stack_slot
-			x86.emit_mov(&s.instr_buf, x86.GPR64.RDX, stack_slot_mem(val))
+			x86.emit_mov(&s.instr_buf, x86.GPR64.RDX, stack_slot_mem(s, val))
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 		}
 
 	case StackSlot:
 		// *stack_slot = <something>
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(addr))
+		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(s, addr))
 		dst := x86.mem64(x86.mem_base_only(x86.RAX))
 
 		switch val in rich(s, val) {
@@ -169,7 +169,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 
 		case StackSlot:
 			// *stack_slot = stack_slot
-			x86.emit_mov(&s.instr_buf, x86.GPR64.RDX, stack_slot_mem(val))
+			x86.emit_mov(&s.instr_buf, x86.GPR64.RDX, stack_slot_mem(s, val))
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 		}
 	}

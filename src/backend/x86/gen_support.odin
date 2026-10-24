@@ -25,8 +25,9 @@ emit_mov_r64_global :: proc(s: ^FuncCompilerState, dst: x86.GPR64, src: ir.Globa
 
 }
 
-stack_slot_mem :: proc "contextless" (s: StackSlot) -> x86.Mem64 {
-	return x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s * 8)))
+stack_slot_mem :: proc(s: ^FuncCompilerState, ss: StackSlot) -> x86.Mem64 {
+	slot := ss - s.rsp_stack_slot
+	return x86.mem64(x86.mem_base_disp(x86.RSP, -i32(slot * 8)))
 }
 
 operand_eq :: proc(s: ^FuncCompilerState, a, b: ir.Operand) -> bool {

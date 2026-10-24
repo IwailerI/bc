@@ -169,3 +169,18 @@ test_parallel_move_6cycle :: proc(t: ^testing.T) {
 test_parallel_move_2_2cycles :: proc(t: ^testing.T) {
 	do_test_parallel_move(t, #partial{.R8 = R9, .R9 = R8, .RDI = RSI, .RSI = RDI})
 }
+
+@(test)
+test_parallel_move_realstic :: proc(t: ^testing.T) {
+	do_test_parallel_move(
+		t,
+		#partial{
+			.RCX = ir.Local(27),
+			.RDX = ir.Local(26),
+			.RSI = ir.Local(25),
+			.RDI = ir.Local(24),
+			.R8 = ir.Local(29),
+			.R9 = ir.Local(28),
+		},
+	)
+}

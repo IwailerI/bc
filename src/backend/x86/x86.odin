@@ -99,6 +99,9 @@ FuncCompilerState :: struct {
 	first_local_alloc:    StackSlot,
 	first_stack_temp:     StackSlot,
 	first_free_slot:      StackSlot,
+
+	// rsp offsets are computed against this value
+	rsp_stack_slot:       StackSlot,
 }
 
 compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
@@ -108,8 +111,6 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 		graph   = passes.compute(func, passes.NEED_INTERFERENCE | passes.NEED_LOCALS),
 		rp_slot = 0,
 	}
-
-	log.debugf("interference: %#w", s.graph.interference)
 
 	defer {
 		delete(s.locals)

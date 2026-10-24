@@ -458,7 +458,7 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 		push(s, Instr1{op = .COPY, dst = id, val = sid})
 		return id
 	case ^ast.CallExpr:
-		f := compile_lvalue(s, data.f)
+		f := compile_rvalue(s, data.f)
 
 		args := make([dynamic]Operand, 0, len(data.args))
 		for arg in data.args {

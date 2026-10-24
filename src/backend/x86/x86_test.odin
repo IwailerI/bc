@@ -244,7 +244,8 @@ make_exec_test :: proc "contextless" (
 				return strings.to_string(sb)
 			}
 
-			REPS :: 100
+			REPS :: #config(BACKEND_EXEC_TEST_REPS, 100)
+			#assert(REPS >= 1)
 
 			results: map[[2]i64]struct{}
 			defer delete(results)
@@ -450,8 +451,53 @@ test_while :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_10args_proxy :: proc(t: ^testing.T) {
+	first_bad_arg :: proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9: i64) -> i64 {
+		args := [?]i64{a1, a2, a3, a4, a5, a6, a7, a8, a9}
+
+		for val, idx in args {
+			context = runtime.default_context()
+			if val != i64(idx) {
+				fmt.println("arg(%d) = %d --------------", idx, val)
+				return i64(idx) + val * 10
+			} else {
+				fmt.println("arg(%d) = %d OK!", idx, val)
+			}
+		}
+
+		return -1
+	}
+
+	always_neg1 :: proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10: i64) -> i64 {
+		return -1
+	}
+
+	make_exec_test(10, proc(f: proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10: i64) -> i64, p: [10]i64) -> i64 {
+		return f(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9])
+	})(
+	t,
+	always_neg1,
+	`
+		proxy(func, a, b, c, d, e, f, g, h, i) {
+			other();
+			return func(a, b, c, d, e, f, g, h, i);
+		}
+
+		other() {}
+	`,
+	{
+		{transmute(i64)(first_bad_arg), 0, 1, 2, 3, 4, 5, 6, 7, 8},
+		// {3, 1, 6, 1, 7, 3, 7, 4, 2, 6},
+		// {6, 3, 3, 7, 9, 0, 1, 4, 3, 6},
+	},
+	)
+}
+
+@(test)
 test_10args :: proc(t: ^testing.T) {
 	build_num :: proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10: i64) -> i64 {
+		context = runtime.default_context()
+
 		args := [?]i64{a1, a2, a3, a4, a5, a6, a7, a8, a9, a10}
 
 		acc: i64 = 0
@@ -465,8 +511,7 @@ test_10args :: proc(t: ^testing.T) {
 	make_exec_test(10, proc(f: proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10: i64) -> i64, p: [10]i64) -> i64 {
 		return f(p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], p[8], p[9])
 	})(t, build_num, `
-		build_number(a, b, c, d, e, f, g, h, i, j)
-		{
+		build_number(a, b, c, d, e, f, g, h, i, j) {
 			auto n;
 
 			n = a;

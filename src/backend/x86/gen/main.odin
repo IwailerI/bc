@@ -255,7 +255,7 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			lhs_global = true
 		case .STACK:
 			lhs_type = "m64"
-			lhs_ref = "stack_slot_mem(s.locals[lhs.(ir.Local)].(StackSlot))"
+			lhs_ref = "stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot))"
 		case .GPR:
 			lhs_type = "r64"
 			lhs_ref = "s.locals[lhs.(ir.Local)].(x86.GPR64)"
@@ -271,7 +271,7 @@ compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Inst
 			rhs_global = true
 		case .STACK:
 			rhs_type = "m64"
-			rhs_ref = "stack_slot_mem(s.locals[rhs.(ir.Local)].(StackSlot))"
+			rhs_ref = "stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot))"
 		case .GPR:
 			rhs_type = "r64"
 			rhs_ref = "s.locals[rhs.(ir.Local)].(x86.GPR64)"
