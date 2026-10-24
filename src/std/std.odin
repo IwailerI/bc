@@ -1,204 +1,134 @@
 package std
 
+import "base:intrinsics"
 import "base:runtime"
-import "core:c/libc"
-import "core:fmt"
-import "core:io"
-import "core:os"
-import "core:strings"
-import "core:sys/linux"
-import "core:time"
 
-EOF :: -1
+import "linux"
 
-char :: proc "c" (s: cstring, i: i64) -> i64 {
-	s := ([^]byte)(s)
-	return i64(s[i])
+EOF :: -1 // TODO: fix this mess
+EOF_BYTE :: transmute(u8)i8(EOF)
+
+@(export)
+char :: proc "c" (data: [^]byte, i: i64) -> i64 {
+	return i64(i8(data[i]))
 }
 
-chdir :: proc "c" (name: cstring) -> i64 {
-	err := linux.chdir(name)
-
-	return -i64(err)
+@(export)
+lchar :: proc "c" (data: [^]byte, i: i64, c: i64) {
+	data[i] = byte(i8(c))
 }
 
-chmod :: proc "c" (name: cstring, mode: i64) -> i64 {
-	err := linux.chmod(name, transmute(linux.Mode)u32(mode))
-
-	return -i64(err)
+@(export)
+getchar :: proc() -> i64 {
+	buf: [1]u8
+	n, errno := linux.read(linux.STDIN_FILENO, buf[:])
+	if n == 0 || errno != .NONE {
+		return EOF
+	}
+	return i64(buf[0])
 }
 
-chown :: proc "c" (name: cstring, owner: i64) -> i64 {
-	err := linux.chown(name, linux.Uid(owner), linux.Gid(owner))
-
-	return -i64(err)
+@(export)
+putchar :: proc(c: i64) {
+	buf := [1]u8{u8(i8(c))}
+	linux.write(linux.STDOUT_FILENO, buf[:])
 }
 
-close :: proc "c" (file: i64) -> i64 {
-	err := linux.close(linux.Fd(file))
+MAX_NUM_BYTES :: 70
+write_i64 :: proc(buf: []byte, x: i64, base: int) -> string {
+	MAX_BASE :: len(DIGITS_DATA)
+	DIGITS_DATA :: "0123456789abcdefghijklmnopqrstuvwxyz"
 
-	return -i64(err)
-}
+	@(static, rodata)
+	digits := DIGITS_DATA
 
-creat :: proc "c" (name: cstring, mode: i64) -> i64 {
-	fd, errno := linux.creat(name, transmute(linux.Mode)(u32(mode)))
-	if errno != nil {
-		return -1
+	if base < 2 || base > MAX_BASE {
+		panic("illegal base passed to write_i64")
 	}
 
-	return i64(fd)
-}
+	a: [MAX_NUM_BYTES]byte
+	i := len(a)
+	u := u64(abs(x))
+	neg := x < 0
+	b := u64(base)
 
-ctime :: proc "c" (t: ^[2]i64, dst: ^[8]i64) {
-	t := (t[0] & 0xffff) | ((t[1] & 0xffff) << 16)
-
-	res: [(TIME_LEN + 1) / 8]u16le
-	ctime64(t, (^[TIME_LEN]byte)(&res))
-
-	for b, idx in res {
-		dst[idx] = i64(b)
+	for u >= b {
+		i -= 1; a[i] = digits[u % b]
+		u /= b
 	}
+	i -= 1; a[i] = digits[u % b]
+
+	if neg {
+		i -= 1; a[i] = '-'
+	}
+
+	out := a[i:]
+	copy(buf, out)
+	return string(buf[0:len(out)])
 }
 
-TIME_LEN :: len("Mmm dd hh:mm:ss")
-
-@(rodata)
-MONTH := [time.Month][3]byte {
-	.January   = "Jan",
-	.February  = "Feb",
-	.March     = "Mar",
-	.April     = "Apr",
-	.May       = "May",
-	.June      = "Jun",
-	.July      = "Jul",
-	.August    = "Aug",
-	.September = "Sep",
-	.October   = "Oct",
-	.November  = "Nov",
-	.December  = "Dec",
-}
-
-ctime64 :: proc "c" (t: i64, dst: ^[TIME_LEN]byte) {
+@(export)
+printn :: proc "c" (num, base: i64) {
 	context = runtime.default_context()
 
-	ts := time.time_add({}, time.Duration(t) * time.Second / 60)
+	buf: [MAX_NUM_BYTES]u8
+	s := write_i64(buf[:], num, int(base))
 
-	mon := time.month(ts)
-	day := time.day(ts)
-	hour, min, sec := time.clock(ts)
-
-	fmt.bprintf(dst[:], "%s %02d %02d:%02d:%02d", MONTH[mon][:], day, hour, min, sec)
+	print_string(s)
 }
 
-exec :: proc(program: cstring, args: []cstring) {
-	a := make([dynamic]cstring, len(args) + 1)
-	copy(a[:], args)
+@(export)
+printf :: proc "c" (fmt: [^]u8, #c_vararg args: ..i64) {
+	context = runtime.default_context()
 
-	defer delete(a)
+	fmt := to_string(fmt)
 
-	env, err := os.environ(runtime.default_allocator())
-	if err != nil {
-		return
-	}
+	va: intrinsics.c_va_list
+	intrinsics.c_va_start(&va, args)
+	buf: [MAX_NUM_BYTES]u8
 
-	e := make([dynamic]cstring, len(env) + 1)
-	defer {
-		for v in e {
-			delete(v)
+	for {
+		idx := find_u8(fmt, '%')
+
+		if idx == -1 {
+			print_string(fmt)
+			return
 		}
-		delete(e)
+
+		if idx > 0 {
+			print_string(fmt[:idx])
+			fmt = fmt[idx:]
+		}
+
+		if len(fmt) == 1 {
+			return
+		}
+
+		s: string
+
+		switch fmt[1] {
+		case 'd':
+			arg: i64 = intrinsics.c_va_arg(&va, i64)
+			s = write_i64(buf[:], arg, 10)
+			fmt = fmt[2:]
+		case 'o':
+			arg: i64 = intrinsics.c_va_arg(&va, i64)
+			s = write_i64(buf[:], arg, 8)
+			fmt = fmt[2:]
+		case 'c':
+			arg: i64 = intrinsics.c_va_arg(&va, i64)
+			buf[0] = u8(i8(arg))
+			s = transmute(string)(buf[:1])
+			fmt = fmt[2:]
+		case 's':
+			arg: string = to_string(intrinsics.c_va_arg(&va, [^]u8))
+			s = arg
+			fmt = fmt[2:]
+		case:
+			s = "%"
+			fmt = fmt[1:]
+		}
+
+		print_string(s)
 	}
-
-	for kv, idx in env {
-		e[idx] = strings.clone_to_cstring(kv)
-	}
-
-	linux.execve(program, &a[0], &e[0])
-}
-
-execv :: proc "c" (program: cstring, args: [^]cstring, n: i64) {
-	context = runtime.default_context()
-	exec(program, args[:n])
-}
-
-execl :: proc "c" (program: cstring, #c_vararg args: ..cstring) {
-	context = runtime.default_context()
-
-	va: libc.va_list
-	libc.va_start(&va, args)
-	for va_start(&va, args);
-
-	exec(program, args[:])
-}
-
-exit :: proc "c" () -> ! {
-	linux.exit(0)
-}
-
-fork :: proc "c" () -> i64 {
-	pid, errno := linux.fork()
-	if errno != nil {
-		return -i64(errno)
-	}
-	return i64(pid)
-}
-
-Stat :: struct #packed {
-	dev:        i64,
-	ino:        i64,
-	nlink:      i64,
-	mode:       i64,
-	uid:        i64,
-	gid:        i64,
-	rdev:       i64,
-	size:       i64,
-	blksize:    i64,
-	blocks:     i64,
-	atime_sec:  i64,
-	atime_nsec: i64,
-	mtime_sec:  i64,
-	mtime_nsec: i64,
-	ctime_sec:  i64,
-	ctime_nsec: i64,
-}
-#assert(size_of(Stat) == 8 * 16)
-
-fstat_modern :: proc "c" (file: i64, dst: ^Stat) -> i64 {
-	res: linux.Stat
-	if err := linux.fstat(linux.Fd(file), &res); err != nil {
-		return -i64(err)
-	}
-
-	dst^ = {
-		dev        = i64(res.dev),
-		ino        = i64(res.ino),
-		nlink      = i64(res.nlink),
-		mode       = i64(transmute(u32)res.mode),
-		uid        = i64(res.uid),
-		gid        = i64(res.gid),
-		rdev       = i64(res.rdev),
-		size       = i64(res.size),
-		blksize    = i64(res.blksize),
-		blocks     = i64(res.blocks),
-		atime_sec  = i64(res.atime.time_sec),
-		atime_nsec = i64(res.atime.time_sec),
-		mtime_sec  = i64(res.mtime.time_sec),
-		mtime_nsec = i64(res.mtime.time_nsec),
-		ctime_sec  = i64(res.ctime.time_sec),
-		ctime_nsec = i64(res.ctime.time_nsec),
-	}
-
-	return 0
-}
-
-getchar :: proc "c" () -> i64 {
-	#partial switch b, err := io.read_byte(os.to_reader(os.stdin)); err {
-	case .EOF: return EOF
-	case nil: return -1
-	case: return i64(b)
-	}
-}
-
-getuid :: proc "c" () -> i64 {
-	return i64(linux.getuid())
 }
