@@ -17,11 +17,11 @@ aaaa :: proc(w: io.Writer, tu: ir.TranslationUnit) {
 }
 
 CompilerState :: struct {
-	unit:                 ir.TranslationUnit,
-	globals:              map[ir.Global]u32,
-	rip_relative_globals: map[ir.Global]struct{},
-	instr_buf:            [dynamic]x86.Instruction,
-	label_buf:            [dynamic]x86.Label_Definition,
+	unit:      ir.TranslationUnit,
+	globals:   map[ir.Global]u32,
+	is_func:   map[ir.Global]struct{},
+	instr_buf: [dynamic]x86.Instruction,
+	label_buf: [dynamic]x86.Label_Definition,
 }
 
 // Elf-like compiled object.
@@ -62,7 +62,7 @@ compile_globals :: proc(s: ^CompilerState) {
 	for f in s.unit.funcs {
 		l := isa.label_forward(&s.label_buf)
 		s.globals[f.id] = l
-		s.rip_relative_globals[f.id] = {}
+		s.is_func[f.id] = {}
 	}
 	for e in s.unit.external {
 		l := isa.label_forward(&s.label_buf)

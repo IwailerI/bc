@@ -1,7 +1,6 @@
 #+private
 package x86
 
-import "core:log"
 import "core:rexcode/isa/x86"
 
 import "src:ir"
@@ -159,6 +158,8 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	}
 
 	stack_args := max(len(c.args) - len(ARG_REGISTERS), 0)
+	reg_args := min(len(c.args), len(ARG_REGISTERS))
+	assert(len(c.args) == stack_args + reg_args)
 
 	new_rp := s.first_free_slot + 1 + len(registers_to_save) + stack_args
 	if (new_rp - s.rp_slot) % 2 == 1 {
@@ -174,18 +175,6 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 		x86.emit_sub_r64_imm32(&s.instr_buf, .RSP, i32(rsp_delta * 8))
 	}
 
-	log.debug("registers_to_save:", registers_to_save)
-	log.debug("stack_args:", stack_args)
-	log.debug("new_rp:", new_rp)
-	log.debug("call_target", call_target)
-	log.debug("rsp_delta", rsp_delta)
-	log.debug("s.rp_slot", s.rp_slot)
-	log.debug("s.first_saved_register", s.first_saved_register)
-	log.debug("s.saved_registers", s.saved_registers)
-	log.debug("s.first_local_alloc", s.first_local_alloc)
-	log.debug("s.first_stack_temp", s.first_stack_temp)
-	log.debug("s.first_free_slot", s.first_free_slot)
-
 	// save call target temporarily
 	emit_mov_to_stack(s, c.f, call_target)
 
@@ -193,6 +182,12 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 	first_saved_register := s.first_free_slot + 1
 	for reg, idx in registers_to_save {
 		emit_mov_slots(s, first_saved_register + idx, reg)
+	}
+
+	// pass stack arguments
+	first_stack_arg := new_rp - stack_args
+	for arg, idx in c.args[reg_args:] {
+		emit_mov_to_stack(s, arg, first_stack_arg + (stack_args - idx) - 1)
 	}
 
 	// pass register arguments
@@ -203,17 +198,10 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 			.RSI = c.args[1] if len(c.args) >= 2 else nil,
 			.RDX = c.args[2] if len(c.args) >= 3 else nil,
 			.RCX = c.args[3] if len(c.args) >= 4 else nil,
-			.R9 = c.args[4] if len(c.args) >= 5 else nil,
-			.R8 = c.args[5] if len(c.args) >= 6 else nil,
+			.R8 = c.args[4] if len(c.args) >= 5 else nil,
+			.R9 = c.args[5] if len(c.args) >= 6 else nil,
 		},
 	)
-
-	// pass stack arguments
-	next_free := first_saved_register + len(registers_to_save)
-	#reverse for arg in c.args[min(len(ARG_REGISTERS), len(c.args)):] {
-		emit_mov_to_stack(s, arg, next_free)
-		next_free += 1
-	}
 
 	x86.emit_call(&s.instr_buf, stack_slot_mem(s, call_target))
 

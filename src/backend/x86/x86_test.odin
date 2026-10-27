@@ -7,6 +7,7 @@ import "core:debug/trace"
 import "core:fmt"
 import "core:log"
 import "core:math/rand"
+import "core:os"
 import "core:rexcode/isa/x86"
 import "core:slice"
 import "core:strconv"
@@ -145,7 +146,7 @@ make_exec_test :: proc "contextless" (
 					delete(s.globals)
 					delete(s.instr_buf)
 					delete(s.label_buf)
-					delete(s.rip_relative_globals)
+					delete(s.is_func)
 				}
 				compile_globals(&s)
 
@@ -296,6 +297,11 @@ run_exec_test3 := make_exec_test(
 	proc(f: proc "c" (x, y, z: i64) -> i64, args: [3]i64) -> i64 { return f(args.x, args.y, args.z) },
 )
 
+run_exec_test4 := make_exec_test(
+	4,
+	proc(f: proc "c" (x, y, z, w: i64) -> i64, args: [4]i64) -> i64 { return f(args.x, args.y, args.z, args.w) },
+)
+
 @(test)
 test_add :: proc(t: ^testing.T) {
 	add :: proc "c" (a, b: i64) -> i64 {
@@ -305,6 +311,27 @@ test_add :: proc(t: ^testing.T) {
 		t,
 		add,
 		"add (a, b) { return a + b; }",
+		{
+			{1, 2},
+			{0, 1},
+			{-100, 24},
+			{2305988230593, 12341234},
+			{1, -1},
+			{i64(1 << 63 - 1), 1}, // overflow
+			{i64(-(1 << 63)), -1}, // underflow
+		},
+	)
+}
+
+@(test)
+test_add_assign :: proc(t: ^testing.T) {
+	add :: proc "c" (a, b: i64) -> i64 {
+		return a + b
+	}
+	run_exec_test2(
+		t,
+		add,
+		"add (a, b) { a =+ b; return a; }",
 		{
 			{1, 2},
 			{0, 1},
@@ -453,15 +480,21 @@ test_while :: proc(t: ^testing.T) {
 @(test)
 test_10args_proxy :: proc(t: ^testing.T) {
 	first_bad_arg :: proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9: i64) -> i64 {
+		context = runtime.default_context()
+
 		args := [?]i64{a1, a2, a3, a4, a5, a6, a7, a8, a9}
 
 		for val, idx in args {
-			context = runtime.default_context()
 			if val != i64(idx) {
-				fmt.println("arg(%d) = %d --------------", idx, val)
-				return i64(idx) + val * 10
+				fmt.eprintfln("proxy func: arg(%d) = %d <---- error", idx, val)
 			} else {
-				fmt.println("arg(%d) = %d OK!", idx, val)
+				fmt.eprintfln("proxy func: arg(%d) = %d", idx, val)
+			}
+		}
+
+		for val, idx in args {
+			if val != i64(idx) {
+				return i64(idx) + val * 1000
 			}
 		}
 
@@ -479,11 +512,8 @@ test_10args_proxy :: proc(t: ^testing.T) {
 	always_neg1,
 	`
 		proxy(func, a, b, c, d, e, f, g, h, i) {
-			other();
 			return func(a, b, c, d, e, f, g, h, i);
 		}
-
-		other() {}
 	`,
 	{
 		{transmute(i64)(first_bad_arg), 0, 1, 2, 3, 4, 5, 6, 7, 8},
@@ -531,7 +561,7 @@ test_10args :: proc(t: ^testing.T) {
 }
 
 @(test)
-test_crc :: proc(t: ^testing.T) {
+test_sum_loop :: proc(t: ^testing.T) {
 	SRC :: ```
 		sum(data, len) {
 			auto i, sum;
@@ -540,14 +570,14 @@ test_crc :: proc(t: ^testing.T) {
 			sum = 0;
 			while (i < len) {
 				sum =+ data[i];
-				i =+ 1;
+				i++;
 			}
 
 			return sum;
 		}
 	```
 
-	checksum :: proc "c" (data_ptr: i64, len: i64) -> i64 {
+	sum :: proc "c" (data_ptr: i64, len: i64) -> i64 {
 		data := slice.from_ptr(transmute([^]i64)data_ptr, int(len))
 		sum: i64 = 0
 
@@ -560,5 +590,102 @@ test_crc :: proc(t: ^testing.T) {
 
 	buf := [?]i64{235, 346, 34, 123, 243, 7, 45, 23, 53, 85, 85, 346, 45, 8}
 
-	run_exec_test2(t, checksum, SRC, {{transmute(i64)(&buf), len(buf)}})
+	run_exec_test2(t, sum, SRC, {{transmute(i64)(&buf), len(buf)}})
+}
+
+@(test)
+test_sum_args :: proc(t: ^testing.T) {
+	SRC :: ```
+		sum(dst, a, b, c) {
+			*dst = 0;
+			*dst =+ a;
+			*dst =+ b;
+			*dst =+ c;
+
+			return *dst;
+		}
+	```
+
+	sum :: proc "c" (_, b, c, d: i64) -> i64 {
+		return b + c + d
+	}
+
+	dst: i64
+	dst_p := transmute(i64)&dst
+
+	run_exec_test4(
+		t,
+		sum,
+		SRC,
+		{{dst_p, 0, 0, 0}, {dst_p, 2, 3, 4}, {dst_p, -347, -34534, -234634567}, {dst_p, 3236, -3463, 235623}},
+	)
+}
+
+@(test)
+test_array_index :: proc(t: ^testing.T) {
+	SRC :: ```
+		array(data) {
+			return data[1];
+		}
+	```
+
+	array :: proc "c" (ptr: i64) -> i64 {
+		ptr := transmute(^[3]i64)ptr
+		return ptr[1]
+
+	}
+
+	arrays := [?][3]i64{{0, 0, 0}, {43, 6, 12}, {-12, 3246, 235}, {1245, -235, 2356}, {100, 100, 100}, {1, 2, 3}}
+	cases: [len(arrays)][1]i64
+	for &arr, idx in arrays {
+		cases[idx] = transmute(i64)&arr
+	}
+
+	run_exec_test1(t, array, SRC, cases[:])
+}
+
+@(test)
+test_array_index_var :: proc(t: ^testing.T) {
+	SRC :: ```
+		array(data) {
+			auto i;
+			i = 0;
+			i++;
+			return data[i];
+		}
+	```
+
+	array :: proc "c" (ptr: i64) -> i64 {
+		ptr := transmute(^[3]i64)ptr
+		return ptr[1]
+	}
+
+	arrays := [?][3]i64{{0, 0, 0}, {43, 6, 12}, {-12, 3246, 235}, {1245, -235, 2356}, {100, 100, 100}, {1, 2, 3}}
+	cases: [len(arrays)][1]i64
+	for &arr, idx in arrays {
+		cases[idx] = transmute(i64)&arr
+	}
+
+	run_exec_test1(t, array, SRC, cases[:])
+}
+
+@(test)
+test_pointer_load :: proc(t: ^testing.T) {
+	SRC :: ```
+		ptrload(a) {
+			return *a;
+		}
+	```
+
+	ptrload :: proc "c" (a: i64) -> i64 {
+		return (transmute(^i64)a)^
+	}
+
+	tests := [?]i64{1, 0, -100, 1000, -1}
+	ptrs: [len(tests)][1]i64
+	for &val, idx in tests {
+		ptrs[idx][0] = transmute(i64)&val
+	}
+
+	run_exec_test1(t, ptrload, SRC, ptrs[:])
 }

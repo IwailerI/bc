@@ -13,7 +13,7 @@ emit_mov_r64_global :: proc(s: ^FuncCompilerState, dst: x86.GPR64, src: ir.Globa
 	operand: x86.Operand
 
 	label := s.globals[src]
-	if src in s.rip_relative_globals {
+	if src in s.is_func {
 		operand = x86.op_mem(x86.mem_rip_label(label), 4)
 	} else {
 		operand = x86.op_imm_label(label)
@@ -27,7 +27,8 @@ emit_mov_r64_global :: proc(s: ^FuncCompilerState, dst: x86.GPR64, src: ir.Globa
 
 stack_slot_mem :: proc(s: ^FuncCompilerState, ss: StackSlot) -> x86.Mem64 {
 	slot := ss - s.rsp_stack_slot
-	return x86.mem64(x86.mem_base_disp(x86.RSP, -i32(slot * 8)))
+	disp := -i32(slot * 8)
+	return x86.mem64(x86.mem_base_disp(x86.RSP, disp))
 }
 
 operand_eq :: proc(s: ^FuncCompilerState, a, b: ir.Operand) -> bool {

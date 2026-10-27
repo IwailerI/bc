@@ -499,7 +499,19 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 						ast.init(
 							&ast.UnaryOpExpr {
 								op = .DEREF,
-								val = ast.init(&ast.BinOpExpr{op = .ADD, lhs = data.lhs, rhs = data.rhs}),
+								val = ast.init(
+									&ast.BinOpExpr {
+										op = .ADD,
+										lhs = data.lhs,
+										rhs = ast.init(
+											&ast.BinOpExpr {
+												op = .MUL,
+												lhs = data.rhs,
+												rhs = ast.init(&ast.IntExpr{value = 8}),
+											},
+										),
+									},
+								),
 							},
 						),
 					)
@@ -583,6 +595,7 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 				push(s, Load{dst = initial, addr = addr})
 				after := Local(new_id(s))
 				push(s, Instr2{dst = after, op = .ADD, lhs = initial, rhs = Word(1)})
+				push(s, Store{addr = addr, val = after})
 				return initial
 			case .POST_DEC:
 				addr := compile_lvalue(s, data.val)
@@ -590,18 +603,21 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 				push(s, Load{dst = initial, addr = addr})
 				after := Local(new_id(s))
 				push(s, Instr2{dst = after, op = .SUB, lhs = initial, rhs = Word(1)})
+				push(s, Store{addr = addr, val = after})
 				return initial
 			case .DEREF:
-				addr := compile_lvalue(s, data.val)
+				addr := compile_rvalue(s, data.val)
 				id := Local(new_id(s))
 				push(s, Load{dst = id, addr = addr})
 				return id
-			case .REF: return compile_rvalue(s, data.val)
+			case .REF: return compile_lvalue(s, data.val)
 			}
 	}
 
 	panic("bad lvalue")
 }
+
+// TODO: tests rvalue vs lvalue hard
 
 // returns local containing address of the value
 compile_lvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
@@ -647,7 +663,19 @@ compile_lvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 						ast.init(
 							&ast.UnaryOpExpr {
 								op = .DEREF,
-								val = ast.init(&ast.BinOpExpr{op = .ADD, lhs = data.lhs, rhs = data.rhs}),
+								val = ast.init(
+									&ast.BinOpExpr {
+										op = .ADD,
+										lhs = data.lhs,
+										rhs = ast.init(
+											&ast.BinOpExpr {
+												op = .MUL,
+												lhs = data.rhs,
+												rhs = ast.init(&ast.IntExpr{value = 8}),
+											},
+										),
+									},
+								),
 							},
 						),
 					)

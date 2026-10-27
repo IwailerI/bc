@@ -15,15 +15,28 @@ emit_op_load :: proc(s: ^FuncCompilerState, addr: ir.Operand, dst: ir.Local) {
 				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
 				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 			}
-	case ir.Global: switch dst in s.locals[dst] {
-			case x86.GPR64:
-				emit_mov_r64_global(s, x86.GPR64.RAX, addr)
-				x86.emit_mov(&s.instr_buf, dst, x86.mem64(x86.mem_base_only(x86.RAX)))
+	case ir.Global:
+		if addr in s.is_func {
+			src := x86.mem_rip_label(s.globals[addr])
+			switch dst in s.locals[dst] {
+			case x86.GPR64: x86.emit_lea(&s.instr_buf, dst, src)
 			case StackSlot:
-				emit_mov_r64_global(s, x86.GPR64.RAX, addr)
-				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
+				x86.emit_lea(&s.instr_buf, x86.GPR64.RAX, src)
 				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 			}
+
+			return
+		}
+
+		switch dst in s.locals[dst] {
+		case x86.GPR64:
+			emit_mov_r64_global(s, x86.GPR64.RAX, addr)
+			x86.emit_mov(&s.instr_buf, dst, x86.mem64(x86.mem_base_only(x86.RAX)))
+		case StackSlot:
+			emit_mov_r64_global(s, x86.GPR64.RAX, addr)
+			x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
+			x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
+		}
 	case ir.Local: switch addr in s.locals[addr] {
 			case x86.GPR64: switch dst in s.locals[dst] {
 					case x86.GPR64:
