@@ -568,7 +568,7 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 				push(s, Instr1{dst = id, op = .NEG, val = val})
 				return id
 			case .PRE_INC:
-				return compile_lvalue(
+				return compile_rvalue(
 						s,
 						ast.init(
 							&ast.BinOpExpr {
@@ -579,7 +579,7 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 						),
 					)
 			case .PRE_DEC:
-				return compile_lvalue(
+				return compile_rvalue(
 						s,
 						ast.init(
 							&ast.BinOpExpr {
@@ -614,7 +614,7 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 			}
 	}
 
-	panic("bad lvalue")
+	panic("bad rvalue")
 }
 
 // TODO: tests rvalue vs lvalue hard

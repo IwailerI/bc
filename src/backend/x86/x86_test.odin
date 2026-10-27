@@ -285,6 +285,14 @@ make_exec_test :: proc "contextless" (
 
 run_exec_test0 := make_exec_test(0, proc(f: proc "c" () -> i64, args: [0]i64) -> i64 { return f() })
 
+run_exec_test_no_args :: proc(t: ^testing.T, src: string, $want: i64) {
+	judge :: proc "c" () -> i64 {
+		return want
+	}
+
+	run_exec_test0(t, judge, src, {{}})
+}
+
 run_exec_test1 := make_exec_test(1, proc(f: proc "c" (x: i64) -> i64, args: [1]i64) -> i64 { return f(args.x) })
 
 run_exec_test2 := make_exec_test(
@@ -300,6 +308,29 @@ run_exec_test3 := make_exec_test(
 run_exec_test4 := make_exec_test(
 	4,
 	proc(f: proc "c" (x, y, z, w: i64) -> i64, args: [4]i64) -> i64 { return f(args.x, args.y, args.z, args.w) },
+)
+
+run_exec_test5 := make_exec_test(
+	5,
+	proc(f: proc "c" (a1, a2, a3, a4, a5: i64) -> i64, args: [5]i64) -> i64 {return f(
+			args[0],
+			args[1],
+			args[2],
+			args[3],
+			args[4],
+		)},
+)
+
+run_exec_test6 := make_exec_test(
+	6,
+	proc(f: proc "c" (a1, a2, a3, a4, a5, a6: i64) -> i64, args: [6]i64) -> i64 {return f(
+			args[0],
+			args[1],
+			args[2],
+			args[3],
+			args[4],
+			args[5],
+		)},
 )
 
 @(test)
@@ -843,4 +874,145 @@ test_pointer_load :: proc(t: ^testing.T) {
 	}
 
 	run_exec_test1(t, ptrload, SRC, ptrs[:])
+}
+
+@(test)
+test_conditional_call :: proc(t: ^testing.T) {
+	SRC :: ```
+		func(a, b, user_op) {
+			auto f;
+			if (user_op == 0) {
+				f = add;
+			} else {
+				f = user_op;
+			}
+			return f(a, b);
+		}
+		add(a, b) {
+			return a + b;
+		}
+	```
+
+	user_op :: proc "c" (a, b: i64) -> i64 {
+		return a * 100000 + b
+	}
+
+	user_op_ptr := transmute(i64)user_op
+
+	judge :: proc "c" (a, b, op: i64) -> i64 {
+		op := transmute(proc "c" (a, b: i64) -> i64)op
+		if op == nil {
+			return a + b
+		} else {
+			return op(a, b)
+		}
+	}
+
+	run_exec_test3(
+		t,
+		judge,
+		SRC,
+		{ 	//
+			{1, 2, user_op_ptr},
+			{1, 2, 0},
+			{100, 2, user_op_ptr},
+			{100, 2, 0},
+			{-123, 456, user_op_ptr},
+			{-123, 456, 0},
+		},
+	)
+}
+
+@(test)
+test_chained_assign :: proc(t: ^testing.T) {
+	SRC :: ```
+		func() {
+			auto a, b, c;
+			a = b = c = 2;
+			return a * b * c;
+		}
+	```
+
+	run_exec_test_no_args(t, SRC, 8)
+}
+
+@(test)
+test_pre_increment_loop :: proc(t: ^testing.T) {
+	SRC :: ```
+		func() {
+			auto res, i;
+			i = 0;
+			while (++i < 100) {
+				res++;
+			}
+			return res;
+		}
+	```
+
+	run_exec_test_no_args(t, SRC, 99)
+}
+
+@(test)
+test_array_stuff :: proc(t: ^testing.T) {
+	SRC :: ```
+		func(a, b, c, x0, checker, ans) {
+			auto vec 10;
+
+			vec[0] = x0 % c;
+
+			auto i;
+			i = 0;
+
+			while (++i < 10) {
+				vec[i] = (vec[i-1] * a + b) % c;
+			}
+
+			return checker(vec, ans);
+		}
+	```
+
+	gen_seq :: proc "contextless" (a, b, c, x0: i64) -> [10]i64 {
+		res: [10]i64
+		res[0] = x0 % c
+
+		for i in 1 ..< 10 {
+			res[i] = (res[i - 1] * a + b) % c
+		}
+
+		return res
+	}
+
+	checker :: proc "c" (ptr: ^[10]i64, ans: ^[10]i64) -> i64 {
+		bad: bool
+		for i in 0 ..< 10 {
+			if ptr[i] != ans[i] {
+				context = runtime.default_context()
+				fmt.eprintfln("checker: arr[%d] = %d, want %d", i, ptr[i], ans[i])
+				bad = true
+			}
+		}
+
+		return i64(bad)
+	}
+
+	ans :: proc "c" (a, b, c, x0, checker, ans: i64) -> i64 {
+		return 0
+	}
+
+	args := [?][4]i64 { 	//
+		{1, 1, 1023, 1},
+		{3457, 2297, 7699, 6143},
+		{3947, 3967, 7919, 4001},
+	}
+
+	arrs: [len(args)][10]i64
+	cases: [len(args)][6]i64
+
+	for arg, idx in args {
+		arrs[idx] = gen_seq(arg.x, arg.y, arg.z, arg.w)
+		cases[idx] = {arg.x, arg.y, arg.z, arg.w, transmute(i64)checker, transmute(i64)&arrs[idx]}
+	}
+
+	run_exec_test6(t, ans, SRC, cases[:])
+
 }
