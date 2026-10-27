@@ -7,21 +7,41 @@ ADD := CaseTable {
 	{constr = {lhs_eq(.DST), rhs_eq(1)}, instr = {instr(.INC, .DST)}},
 	{constr = {lhs_eq(1), rhs_eq(.DST)}, instr = {instr(.INC, .DST)}},
 
-	// General increment.
+	// Increment register
 	{
-		lhs_is = {.GPR, .STACK},
+		lhs_is = {.GPR},
 		constr = {rhs_eq(1)},
 		instr  = { 	//
-			instr(.MOV, .DST, .RHS32),
+			instr(.MOV, .DST, .LHS),
 			instr(.INC, .DST),
 		},
 	},
 	{
-		rhs_is = {.GPR, .STACK},
+		rhs_is = {.GPR},
 		constr = {lhs_eq(1)},
 		instr  = { 	//
-			instr(.MOV, .DST, .LHS32),
+			instr(.MOV, .DST, .RHS),
 			instr(.INC, .DST),
+		},
+	},
+
+	// Stack increment
+	{
+		lhs_is = {.STACK},
+		constr = {rhs_eq(1)},
+		instr  = { 	//
+			instr(.MOV, .RAX, .LHS),
+			instr(.INC, .RAX),
+			instr(.MOV, .DST, .RAX),
+		},
+	},
+	{
+		rhs_is = {.STACK},
+		constr = {lhs_eq(1)},
+		instr  = { 	//
+			instr(.MOV, .RAX, .RHS),
+			instr(.INC, .RAX),
+			instr(.MOV, .DST, .RAX),
 		},
 	},
 
@@ -58,6 +78,7 @@ ADD := CaseTable {
 
 	// move to register and add
 	{
+		constr = {not(lhs_eq(.DST)), not(rhs_eq(.DST)), not(lhs_eq(.RHS))},
 		lhs_is = {.GPR, .STACK},
 		dst_is = {.GPR},
 		instr  = { 	//
@@ -66,6 +87,7 @@ ADD := CaseTable {
 		},
 	},
 	{
+		constr = {not(lhs_eq(.DST)), not(rhs_eq(.DST)), not(lhs_eq(.RHS))},
 		rhs_is = {.GPR, .STACK},
 		dst_is = {.GPR},
 		instr  = { 	//

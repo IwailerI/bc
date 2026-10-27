@@ -486,9 +486,7 @@ test_10args_proxy :: proc(t: ^testing.T) {
 
 		for val, idx in args {
 			if val != i64(idx) {
-				fmt.eprintfln("proxy func: arg(%d) = %d <---- error", idx, val)
-			} else {
-				fmt.eprintfln("proxy func: arg(%d) = %d", idx, val)
+				fmt.eprintfln("proxy func: arg(%d) = %d, want %d", idx, val, idx)
 			}
 		}
 
@@ -589,8 +587,80 @@ test_sum_loop :: proc(t: ^testing.T) {
 	}
 
 	buf := [?]i64{235, 346, 34, 123, 243, 7, 45, 23, 53, 85, 85, 346, 45, 8}
+	buf_ptr := transmute(i64)&buf
 
-	run_exec_test2(t, sum, SRC, {{transmute(i64)(&buf), len(buf)}})
+	cases := [][2]i64{{buf_ptr, 0}, {buf_ptr, 1}, {buf_ptr, 2}, {buf_ptr, 3}, {buf_ptr, 4}, {buf_ptr, len(buf)}}
+
+	run_exec_test2(t, sum, SRC, cases)
+}
+
+@(test)
+test_single_iteration_loop_with_array_index :: proc(t: ^testing.T) {
+	SRC :: ```
+		test(data) {
+			auto i, res;
+
+			while (i <= 0) {
+				res = data[0];
+				i = 1;
+			}
+
+			return res;
+		}
+	```
+
+	sum :: proc "c" (data_ptr: i64) -> i64 {
+		data := slice.from_ptr(transmute([^]i64)data_ptr, 10)
+		return data[0]
+	}
+
+	buf: i64 = 123
+	buf_ptr := transmute(i64)&buf
+
+	run_exec_test1(t, sum, SRC, {{buf_ptr}})
+}
+
+@(test)
+test_write_constant :: proc(t: ^testing.T) {
+	SRC :: ```
+		get_num() {
+			/* make the reg alocator allocate something on the stack */
+
+			auto n1, n2, n3, n4, n5, n6, n7, n8, n9, n10, n11, n12, n13, n14, n15, n16, n17, n18, n19, n20;
+			n1 = 1;
+			n2 = 2;
+			n3 = 3;
+			n4 = 4;
+			n5 = 5;
+			n6 = 6;
+			n7 = 7;
+			n8 = 8;
+			n9 = 9;
+			n10 = 10;
+			n11 = 11;
+			n12 = 12;
+			n13 = 13;
+			n14 = 14;
+			n15 = 15;
+			n16 = 16;
+			n17 = 17;
+			n18 = 18;
+			n19 = 19;
+			n20 = 20;
+
+			return n1 + n2 + n3 + n4 + n5 + n6 + n7 + n8 + n9 + n10 + n11 + n12 + n13 + n14 + n15 + n16 + n17 + n18 
+				+ n19 + n20;
+		}
+	```
+	judge :: proc "c" () -> i64 {
+		sum: i64
+		for i in i64(1) ..= 20 {
+			sum += i
+		}
+		return sum
+	}
+
+	run_exec_test0(t, judge, SRC, {{}})
 }
 
 @(test)
@@ -633,6 +703,30 @@ test_sum_loop_unrolled :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_index :: proc(t: ^testing.T) {
+	SRC :: ```
+		index(data, idx) {
+			return data[idx];
+		}
+	```
+
+	judge :: proc "c" (data, idx: i64) -> i64 {
+		data := transmute([^]i64)data
+		return data[idx]
+	}
+
+	buf: [100]i64
+	cases: [len(buf)][2]i64
+
+	for &elem, idx in buf {
+		elem = i64(rand.uint64())
+		cases[idx] = {transmute(i64)&buf, i64(idx)}
+	}
+
+	run_exec_test2(t, judge, SRC, cases[:])
+}
+
+@(test)
 test_loop_counter :: proc(t: ^testing.T) {
 	SRC :: ```
 		counter(len) {
@@ -651,7 +745,7 @@ test_loop_counter :: proc(t: ^testing.T) {
 		return max(x, 0)
 	}
 
-	run_exec_test1(t, judge, SRC, {{0}, {1}, {10}, {13}, {100}})
+	run_exec_test1(t, judge, SRC, {{0}, {1}, {2}, {10}, {13}, {100}})
 }
 
 @(test)

@@ -91,23 +91,31 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case operand_eq(s, lhs, ir.Word(1)) && operand_eq(s, rhs, dst):
 				x86.emit_inc_r64(&s.instr_buf, s.locals[dst].(x86.GPR64))
 			case operand_eq(s, lhs, ir.Word(1)):
-				x86.emit_mov_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(lhs.(ir.Word))))
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_inc_r64(&s.instr_buf, s.locals[dst].(x86.GPR64))
 			case in_range(lhs, -2147483648, 2147483647) && operand_eq(s, rhs, dst):
 				x86.emit_add_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(lhs.(ir.Word))))
 			case operand_eq(s, rhs, dst):
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				x86.emit_mov_r64_imm64(&s.instr_buf, s.locals[dst].(x86.GPR64), i64(lhs.(ir.Word)))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
+			case in_range(lhs, -2147483648, 2147483647):
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
+				x86.emit_add_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(lhs.(ir.Word))))
+			case:
+				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
+				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .GPR, dst = .STACK}: switch {
 			case operand_eq(s, lhs, ir.Word(1)):
-				x86.emit_mov_m64_imm32(
+				x86.emit_mov_m64_r64(
 					&s.instr_buf,
 					x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8))),
-					i32(i64(lhs.(ir.Word))),
+					s.locals[rhs.(ir.Local)].(x86.GPR64),
 				)
 				x86.emit_inc_m64(
 					&s.instr_buf,
@@ -125,15 +133,28 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .IMM, rhs = .STACK, dst = .GPR}: switch {
 			case operand_eq(s, lhs, ir.Word(1)):
-				x86.emit_mov_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(lhs.(ir.Word))))
-				x86.emit_inc_r64(&s.instr_buf, s.locals[dst].(x86.GPR64))
-			case:
+				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)))
+				x86.emit_inc_r64(&s.instr_buf, .RAX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
+			case lhs != dst && rhs != dst && lhs != rhs:
 				x86.emit_mov_r64_imm64(&s.instr_buf, s.locals[dst].(x86.GPR64), i64(lhs.(ir.Word)))
 				x86.emit_add_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
 					stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)),
 				)
+			case in_range(lhs, -2147483648, 2147483647):
+				x86.emit_mov_r64_m64(
+					&s.instr_buf,
+					s.locals[dst].(x86.GPR64),
+					stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)),
+				)
+				x86.emit_add_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(lhs.(ir.Word))))
+			case:
+				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(lhs.(ir.Word)))
+				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .IMM, rhs = .STACK, dst = .STACK}: switch {
 			case operand_eq(s, lhs, ir.Word(1)) && operand_eq(s, rhs, dst):
@@ -142,14 +163,12 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 						x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8))),
 					)
 			case operand_eq(s, lhs, ir.Word(1)):
-				x86.emit_mov_m64_imm32(
+				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)))
+				x86.emit_inc_r64(&s.instr_buf, .RAX)
+				x86.emit_mov_m64_r64(
 					&s.instr_buf,
 					x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8))),
-					i32(i64(lhs.(ir.Word))),
-				)
-				x86.emit_inc_m64(
-					&s.instr_buf,
-					x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8))),
+					.RAX,
 				)
 			case in_range(lhs, -2147483648, 2147483647) && operand_eq(s, rhs, dst):
 				x86.emit_add_m64_imm32(
@@ -214,9 +233,14 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 				)
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .GPR}: switch {
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), lhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
+			case:
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				x86.emit_mov_r64_r64(&s.instr_buf, .RCX, s.locals[rhs.(ir.Local)].(x86.GPR64))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .GPR, dst = .STACK}: switch {
 			case:
@@ -230,13 +254,18 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 				)
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .GPR}: switch {
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), lhs.(ir.Global))
 				x86.emit_add_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
 					stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)),
 				)
+			case:
+				emit_mov_r64_global(s, .RAX, lhs.(ir.Global))
+				x86.emit_mov_r64_m64(&s.instr_buf, .RCX, stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GLOBAL, rhs = .STACK, dst = .STACK}: switch {
 			case:
@@ -253,23 +282,31 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			case operand_eq(s, lhs, dst) && operand_eq(s, rhs, ir.Word(1)):
 				x86.emit_inc_r64(&s.instr_buf, s.locals[dst].(x86.GPR64))
 			case operand_eq(s, rhs, ir.Word(1)):
-				x86.emit_mov_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(rhs.(ir.Word))))
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
 				x86.emit_inc_r64(&s.instr_buf, s.locals[dst].(x86.GPR64))
 			case operand_eq(s, lhs, dst) && in_range(rhs, -2147483648, 2147483647):
 				x86.emit_add_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(rhs.(ir.Word))))
 			case operand_eq(s, lhs, dst):
 				x86.emit_mov_r64_imm64(&s.instr_buf, .RAX, i64(rhs.(ir.Word)))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				x86.emit_mov_r64_imm64(&s.instr_buf, s.locals[dst].(x86.GPR64), i64(rhs.(ir.Word)))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
+			case in_range(rhs, -2147483648, 2147483647):
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
+				x86.emit_add_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(rhs.(ir.Word))))
+			case:
+				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
+				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .IMM, dst = .STACK}: switch {
 			case operand_eq(s, rhs, ir.Word(1)):
-				x86.emit_mov_m64_imm32(
+				x86.emit_mov_m64_r64(
 					&s.instr_buf,
 					x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8))),
-					i32(i64(rhs.(ir.Word))),
+					s.locals[lhs.(ir.Local)].(x86.GPR64),
 				)
 				x86.emit_inc_m64(
 					&s.instr_buf,
@@ -286,9 +323,14 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 				)
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .GPR}: switch {
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), rhs.(ir.Global))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
+			case:
+				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
@@ -306,9 +348,16 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
 			case operand_eq(s, rhs, dst):
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
+			case lhs != dst && rhs != dst && lhs != rhs:
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
+				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
+			case:
+				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, s.locals[rhs.(ir.Local)].(x86.GPR64))
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .GPR, dst = .STACK}: switch {
 			case:
@@ -327,13 +376,24 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 						s.locals[dst].(x86.GPR64),
 						stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)),
 					)
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				x86.emit_mov_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
 					stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)),
 				)
 				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
+			case lhs != dst && rhs != dst && lhs != rhs:
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[lhs.(ir.Local)].(x86.GPR64))
+				x86.emit_add_r64_m64(
+					&s.instr_buf,
+					s.locals[dst].(x86.GPR64),
+					stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)),
+				)
+			case:
+				x86.emit_mov_r64_r64(&s.instr_buf, .RAX, s.locals[lhs.(ir.Local)].(x86.GPR64))
+				x86.emit_add_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)))
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .GPR, rhs = .STACK, dst = .STACK}: switch {
 			case operand_eq(s, rhs, dst):
@@ -353,15 +413,28 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 			}
 	case S{lhs = .STACK, rhs = .IMM, dst = .GPR}: switch {
 			case operand_eq(s, rhs, ir.Word(1)):
-				x86.emit_mov_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(rhs.(ir.Word))))
-				x86.emit_inc_r64(&s.instr_buf, s.locals[dst].(x86.GPR64))
-			case:
+				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)))
+				x86.emit_inc_r64(&s.instr_buf, .RAX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
+			case lhs != dst && rhs != dst && lhs != rhs:
 				x86.emit_mov_r64_imm64(&s.instr_buf, s.locals[dst].(x86.GPR64), i64(rhs.(ir.Word)))
 				x86.emit_add_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
 					stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)),
 				)
+			case in_range(rhs, -2147483648, 2147483647):
+				x86.emit_mov_r64_m64(
+					&s.instr_buf,
+					s.locals[dst].(x86.GPR64),
+					stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)),
+				)
+				x86.emit_add_r64_imm32(&s.instr_buf, s.locals[dst].(x86.GPR64), i32(i64(rhs.(ir.Word))))
+			case:
+				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)))
+				x86.emit_mov_r64_imm64(&s.instr_buf, .RCX, i64(rhs.(ir.Word)))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .IMM, dst = .STACK}: switch {
 			case operand_eq(s, lhs, dst) && operand_eq(s, rhs, ir.Word(1)):
@@ -370,14 +443,12 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 						x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8))),
 					)
 			case operand_eq(s, rhs, ir.Word(1)):
-				x86.emit_mov_m64_imm32(
+				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)))
+				x86.emit_inc_r64(&s.instr_buf, .RAX)
+				x86.emit_mov_m64_r64(
 					&s.instr_buf,
 					x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8))),
-					i32(i64(rhs.(ir.Word))),
-				)
-				x86.emit_inc_m64(
-					&s.instr_buf,
-					x86.mem64(x86.mem_base_disp(x86.RSP, -i32(s.locals[dst].(StackSlot) * 8))),
+					.RAX,
 				)
 			case operand_eq(s, lhs, dst) && in_range(rhs, -2147483648, 2147483647):
 				x86.emit_add_m64_imm32(
@@ -403,13 +474,18 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 				)
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .GPR}: switch {
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				emit_mov_r64_global(s, s.locals[dst].(x86.GPR64), rhs.(ir.Global))
 				x86.emit_add_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
 					stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)),
 				)
+			case:
+				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)))
+				emit_mov_r64_global(s, .RCX, rhs.(ir.Global))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, .RCX)
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .GLOBAL, dst = .STACK}: switch {
 			case:
@@ -429,13 +505,24 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 						s.locals[dst].(x86.GPR64),
 						stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)),
 					)
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
 				x86.emit_add_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
 					stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)),
 				)
+			case lhs != dst && rhs != dst && lhs != rhs:
+				x86.emit_mov_r64_m64(
+					&s.instr_buf,
+					s.locals[dst].(x86.GPR64),
+					stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)),
+				)
+				x86.emit_add_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), s.locals[rhs.(ir.Local)].(x86.GPR64))
+			case:
+				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)))
+				x86.emit_add_r64_r64(&s.instr_buf, .RAX, s.locals[rhs.(ir.Local)].(x86.GPR64))
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .GPR, dst = .STACK}: switch {
 			case operand_eq(s, lhs, dst):
@@ -454,7 +541,7 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 				)
 			}
 	case S{lhs = .STACK, rhs = .STACK, dst = .GPR}: switch {
-			case:
+			case lhs != dst && rhs != dst && lhs != rhs:
 				x86.emit_mov_r64_m64(
 					&s.instr_buf,
 					s.locals[dst].(x86.GPR64),
@@ -465,6 +552,21 @@ emit_op_add :: proc(s: ^FuncCompilerState, lhs, rhs: ir.Operand, dst: ir.Local) 
 					s.locals[dst].(x86.GPR64),
 					stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)),
 				)
+			case lhs != dst && rhs != dst && lhs != rhs:
+				x86.emit_mov_r64_m64(
+					&s.instr_buf,
+					s.locals[dst].(x86.GPR64),
+					stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)),
+				)
+				x86.emit_add_r64_m64(
+					&s.instr_buf,
+					s.locals[dst].(x86.GPR64),
+					stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)),
+				)
+			case:
+				x86.emit_mov_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[lhs.(ir.Local)].(StackSlot)))
+				x86.emit_add_r64_m64(&s.instr_buf, .RAX, stack_slot_mem(s, s.locals[rhs.(ir.Local)].(StackSlot)))
+				x86.emit_mov_r64_r64(&s.instr_buf, s.locals[dst].(x86.GPR64), .RAX)
 			}
 	case S{lhs = .STACK, rhs = .STACK, dst = .STACK}: switch {
 			case:

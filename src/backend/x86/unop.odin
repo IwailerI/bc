@@ -15,7 +15,7 @@ emit_op_copy :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: ir.Local) {
 emit_mov_to_stack :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: StackSlot) {
 	switch val in val {
 	case ir.Word: if ir.Word(i32(val)) == val {
-				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), i32(0))
+				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), i32(val))
 			} else {
 				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, i64(val))
 				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)

@@ -60,7 +60,7 @@ emit_op_load :: proc(s: ^FuncCompilerState, addr: ir.Operand, dst: ir.Local) {
 					case StackSlot:
 						x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, stack_slot_mem(s, addr))
 						x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
-						x86.emit_mov(&s.instr_buf, stack_slot_mem(s, addr), x86.GPR64.RAX)
+						x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 					}
 			}
 	}

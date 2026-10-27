@@ -86,6 +86,10 @@ reg_alloc :: proc(interference: passes.Interference, locals: []ir.Local, dst: ^m
 		adj[pair.y] = append_val(adj[pair.y], pair.x)
 	}
 
+	for _, val in adj {
+		slice.sort(val[:])
+	}
+
 	locals := slice.clone(locals)
 	defer delete(locals)
 	slice.sort(locals)
