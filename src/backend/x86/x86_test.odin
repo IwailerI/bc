@@ -594,6 +594,67 @@ test_sum_loop :: proc(t: ^testing.T) {
 }
 
 @(test)
+test_sum_loop_unrolled :: proc(t: ^testing.T) {
+	SRC :: ```
+		sum(data) {
+			auto i, sum;
+
+			sum = 0;
+			i = 0;
+
+			sum =+ data[i];
+			i++;
+			sum =+ data[i];
+			i++;
+			sum =+ data[i];
+			i++;
+			sum =+ data[i];
+			i++;
+
+			return sum;
+		}
+	```
+
+	LEN :: 4
+	buf := [LEN]i64{235, 346, 34, 123}
+
+	sum :: proc "c" (data_ptr: i64) -> i64 {
+		data := slice.from_ptr(transmute([^]i64)data_ptr, LEN)
+		sum: i64 = 0
+
+		for elem in data {
+			sum += elem
+		}
+
+		return sum
+	}
+
+	run_exec_test1(t, sum, SRC, {{transmute(i64)(&buf)}})
+}
+
+@(test)
+test_loop_counter :: proc(t: ^testing.T) {
+	SRC :: ```
+		counter(len) {
+			auto i;
+			i = 0;
+
+			while (i < len) {
+				i++;
+			}
+
+			return i;
+		}
+	```
+
+	judge :: proc "c" (x: i64) -> i64 {
+		return max(x, 0)
+	}
+
+	run_exec_test1(t, judge, SRC, {{0}, {1}, {10}, {13}, {100}})
+}
+
+@(test)
 test_sum_args :: proc(t: ^testing.T) {
 	SRC :: ```
 		sum(dst, a, b, c) {
