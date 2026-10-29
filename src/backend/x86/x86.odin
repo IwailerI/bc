@@ -188,7 +188,6 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 
 	for queue.len(q) > 0 {
 		label := queue.pop_front(&q)
-		log.infof("compiling block %d", label)
 		assert(label in s.labels)
 		isa.label_set_at(&s.label_buf, s.labels[label], &s.instr_buf)
 

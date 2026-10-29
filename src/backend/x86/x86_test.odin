@@ -1057,3 +1057,60 @@ test_array_stuff :: proc(t: ^testing.T) {
 	run_exec_test6(t, ans, SRC, cases[:])
 
 }
+
+@(test)
+test_high_octal_lit :: proc(t: ^testing.T) {
+	run_exec_test_no_args(t, "func() {return 091;}", 9 * 8 + 1)
+}
+
+@(test)
+test_right_assoc_conditional :: proc(t: ^testing.T) {
+	SRC :: `cond() { return 1 ? 0 : 1 ? 2 : 3; }`
+	run_exec_test_no_args(t, SRC, 0)
+}
+
+@(test)
+test_goto1 :: proc(t: ^testing.T) {
+	SRC :: ```
+		func (x) {
+			auto sum;
+		loop:
+			sum =+ x--;
+			if (x > 0) goto loop;
+			return sum;
+		}
+
+	```
+	judge :: proc "c" (x: i64) -> i64 {
+		sum: i64 = 0
+		for x := x; x > 0; x -= 1 {
+			sum += x
+		}
+		return sum
+	}
+
+	run_exec_test1(t, judge, SRC, {0, 100, 43})
+}
+
+@(test)
+test_goto2 :: proc(t: ^testing.T) {
+	SRC :: ```
+		func (x) {
+			auto sum;
+		loop:
+			sum =+ x;
+			if (--x > 0) goto loop;
+			return sum;
+		}
+
+	```
+	judge :: proc "c" (x: i64) -> i64 {
+		sum: i64 = 0
+		for x := x; x > 0; x -= 1 {
+			sum += x
+		}
+		return sum
+	}
+
+	run_exec_test1(t, judge, SRC, {0, 100, 43})
+}
