@@ -15,6 +15,7 @@ import "core:strings"
 import "core:sys/posix"
 import "core:terminal/ansi"
 import "core:testing"
+import "core:time"
 
 import "src:ast"
 import "src:ir"
@@ -259,6 +260,8 @@ make_exec_test :: proc "contextless" (
 				c.idx = idx
 			}
 
+			testing.set_fail_timeout(t, time.Second * 10)
+
 			// Run test cases
 			for _ in 0 ..< REPS {
 				rand.shuffle(cases_idx)
@@ -269,6 +272,7 @@ make_exec_test :: proc "contextless" (
 					defer delete(args_s)
 
 					want := CALL(judge, args)
+
 					res := CALL(transmute(F)func, args)
 					if res != want {
 						r := [2]i64{res, i64(tcidx)}
@@ -816,9 +820,8 @@ test_array_index :: proc(t: ^testing.T) {
 	```
 
 	array :: proc "c" (ptr: i64) -> i64 {
-		ptr := transmute(^[3]i64)ptr
+		ptr := transmute([^]i64)ptr
 		return ptr[1]
-
 	}
 
 	arrays := [?][3]i64{{0, 0, 0}, {43, 6, 12}, {-12, 3246, 235}, {1245, -235, 2356}, {100, 100, 100}, {1, 2, 3}}
@@ -950,6 +953,44 @@ test_pre_increment_loop :: proc(t: ^testing.T) {
 	```
 
 	run_exec_test_no_args(t, SRC, 99)
+}
+
+@(test)
+test_local_array :: proc(t: ^testing.T) {
+	SRC :: ```
+		func(x) {
+			auto vec 5;
+
+			vec[2] = x;
+			return vec[2];
+		}
+	```
+
+	judge :: proc "c" (x: i64) -> i64 {
+		return x
+	}
+
+	run_exec_test1(t, judge, SRC, {{0}, {1}, {-100}, {1204936}, {249568349634}, {-43634690834}})
+}
+
+@(test)
+test_local_array_addr :: proc(t: ^testing.T) {
+	SRC :: ```
+		func() {
+			auto vec 5;
+
+			auto a, b, c;
+
+			a = vec;
+			b = &vec[0];
+			c = &*vec;
+
+			return (a != b) + (a != c);
+		}
+	```
+
+	run_exec_test_no_args(t, SRC, 0)
+
 }
 
 @(test)

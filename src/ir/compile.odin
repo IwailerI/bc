@@ -185,14 +185,15 @@ register_func :: proc(s: ^State, func: ^ast.FuncDef) {
 }
 
 FuncState :: struct {
-	using state: ^State,
-	func:        ^ast.FuncDef,
-	local_names: map[string]Local,
-	labels:      map[string]Label,
-	args:        [dynamic]Local,
-	locals:      [dynamic]StackAlloc,
-	blocks:      [dynamic]Block,
-	cur_block:   [dynamic]Instr,
+	using state:     ^State,
+	func:            ^ast.FuncDef,
+	local_names:     map[string]Local,
+	labels:          map[string]Label,
+	args:            [dynamic]Local,
+	locals:          [dynamic]StackAlloc,
+	blocks:          [dynamic]Block,
+	cur_block:       [dynamic]Instr,
+	post_init_block: [dynamic]Instr,
 }
 
 UNDEFINED_LABEL: Label : -1
@@ -257,6 +258,7 @@ destroy_func_state :: proc(s: ^FuncState) -> FuncDef {
 
 	delete(s.local_names)
 	delete(s.labels)
+	delete(s.post_init_block)
 
 	state := s.state
 
@@ -312,13 +314,15 @@ compile_func :: proc(s: ^State, func: ^ast.FuncDef) {
 					panic("size overflow")
 				}
 
-				tid := Local(new_id(s))
-				append(&s.locals, StackAlloc{id = tid, size = size})
+				data_pointer := Local(new_id(s))
+				append(&s.locals, StackAlloc{id = data_pointer, size = size})
 
-				id := Local(new_id(s))
-				append(&s.locals, StackAlloc{id = id, size = 1})
+				pointer_var := Local(new_id(s))
+				append(&s.locals, StackAlloc{id = pointer_var, size = 1})
 
-				s.local_names[data.name.name] = id
+				s.local_names[data.name.name] = pointer_var
+
+				append(&s.post_init_block, Store{addr = pointer_var, val = data_pointer})
 
 				return .SKIP_CHILDREN
 			case ^ast.LabelStmt:
@@ -332,6 +336,8 @@ compile_func :: proc(s: ^State, func: ^ast.FuncDef) {
 			return .RECURSE
 		}
 	}
+
+	append(&s.cur_block, ..s.post_init_block[:])
 
 	compile_stmt(&s, func.body)
 	push(&s, ActionReturn(nil))

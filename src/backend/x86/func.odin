@@ -101,11 +101,14 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 	// write pointers to locals
 	for alloc in s.func.locals {
 		dst := s.locals[alloc.id]
-		emit_lea_to_slot(s, dst, offset)
+
+		// we must write pointer to LAST stack slot, because stack grows in negative direction
+		offset += StackSlot(alloc.size)
+		emit_lea_to_slot(s, dst, offset - 1)
+
 		if ss, ok := dst.(StackSlot); ok {
 			stack_slot_init[ss] = {}
 		}
-		offset += StackSlot(alloc.size)
 	}
 
 	// write arguments
