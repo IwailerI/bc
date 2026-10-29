@@ -143,8 +143,6 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 
 	emit_func_prologue(&s)
 
-	// TODO: do something about phi
-
 	label_to_block_idx: map[ir.Label]int
 	defer delete(label_to_block_idx)
 
@@ -205,7 +203,7 @@ compile_func :: proc(s: ^CompilerState, func: ir.FuncDef) {
 			case ir.Load: emit_op_load(&s, instr.addr, instr.dst)
 			case ir.Store: emit_op_store(&s, instr.addr, instr.val)
 			case ir.Call: emit_op_call(&s, instr)
-			case ir.Phi: panic("no phi please") // TODO
+			case ir.PhiWrite: emit_op_copy(&s, instr.val, instr.dst)
 			}
 		}
 

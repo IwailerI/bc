@@ -68,7 +68,7 @@ Instr :: union {
 	Load,
 	Store,
 	Call,
-	Phi,
+	PhiWrite,
 }
 
 Instr2 :: struct {
@@ -124,11 +124,12 @@ Call :: struct {
 	args: []Operand,
 }
 
-Phi :: struct {
-	dst:       Local,
-	label:     Label,
-	label_val: Operand,
-	other_val: Operand,
+// PhiWrite must observe the following invariants:
+// - dst is initialized only by PhiWrites
+// - all uses of dst are reachable only after exactly one phi write
+PhiWrite :: struct {
+	dst: Local,
+	val: Operand,
 }
 
 Operand :: union {

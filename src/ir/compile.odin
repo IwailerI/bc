@@ -481,22 +481,22 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 		true_branch := Label(new_id(s))
 		false_branch := Label(new_id(s))
 		end := Label(new_id(s))
+		phi_val := Local(new_id(s))
 
 		push(s, ActionCond{cond = cond, zero_block = false_branch, non_zero_block = true_branch})
 
 		push(s, true_branch)
 		true_val := compile_rvalue(s, data.then_val)
+		push(s, PhiWrite{dst = phi_val, val = true_val})
 		push(s, ActionJump(end))
 
 		push(s, false_branch)
 		false_val := compile_rvalue(s, data.else_val)
+		push(s, PhiWrite{dst = phi_val, val = false_val})
 
 		push(s, end)
 
-		id := Local(new_id(s))
-		push(s, Phi{dst = id, label = true_branch, label_val = true_val, other_val = false_val})
-
-		return id
+		return phi_val
 
 	case ^ast.BinOpExpr: switch data.op {
 			case .INDEX: // Index is a lie.
@@ -645,22 +645,22 @@ compile_lvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 		true_branch := Label(new_id(s))
 		false_branch := Label(new_id(s))
 		end := Label(new_id(s))
+		phi_val := Local(new_id(s))
 
 		push(s, ActionCond{cond = cond, zero_block = false_branch, non_zero_block = true_branch})
 
 		push(s, true_branch)
 		true_val := compile_lvalue(s, data.then_val)
+		push(s, PhiWrite{dst = phi_val, val = true_val})
 		push(s, ActionJump(end))
 
 		push(s, false_branch)
 		false_val := compile_lvalue(s, data.else_val)
+		push(s, PhiWrite{dst = phi_val, val = false_val})
 
 		push(s, end)
 
-		id := Local(new_id(s))
-		push(s, Phi{dst = id, label = true_branch, label_val = true_val, other_val = false_val})
-
-		return id
+		return phi_val
 
 	case ^ast.BinOpExpr: #partial switch data.op {
 			case .INDEX: // Index is a lie.

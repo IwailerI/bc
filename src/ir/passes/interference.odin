@@ -1,10 +1,11 @@
 package passes
 
+import "base:intrinsics"
 import "core:container/queue"
 import "core:slice"
 import "src:ir"
 
-NEED_INTERFERENCE: bit_set[Pass] : {.INTERFERENCE} | NEED_COMPONENTS | NEED_PRED | NEED_LOCALS | NEED_PHI_ASSIGNMENTS
+NEED_INTERFERENCE: bit_set[Pass] : {.INTERFERENCE} | NEED_COMPONENTS | NEED_PRED | NEED_LOCALS
 Interference :: map[[2]ir.Local]struct{}
 
 @(private = "file")
@@ -63,29 +64,59 @@ compute_interference :: proc(g: BlockGraph) -> Interference {
 	reachability: map[ComponentLocal]u8
 	defer delete(reachability)
 
-	root_idx := g.component_of[g.func.blocks[0].label]
-	for arg in g.func.args {
-		compute_reachability(g, {root_idx}, g.component_cons, arg, &reachability, BIT_FWD)
-	}
-	for local in g.func.locals {
-		compute_reachability(g, {root_idx}, g.component_cons, local.id, &reachability, BIT_FWD)
-	}
-	for _, block in g.blocks {
-		for instr in block.data {
-			local: ir.Local
+	{
+		root_idx := g.component_of[g.func.blocks[0].label]
+		for arg in g.func.args {
+			compute_reachability(g, {root_idx}, g.component_cons, arg, &reachability, BIT_FWD)
+		}
+		for local in g.func.locals {
+			compute_reachability(g, {root_idx}, g.component_cons, local.id, &reachability, BIT_FWD)
+		}
 
-			switch instr in instr {
-			case ir.Instr2: local = instr.dst
-			case ir.Instr1: local = instr.dst
-			case ir.Load: local = instr.dst
-			case ir.Store:
-			case ir.Call: local = instr.dst
-			case ir.Phi: local = instr.dst
+		phi_init_components: map[ir.Local][dynamic]int
+		defer {
+			for _, v in phi_init_components {
+				delete(v)
 			}
+			delete(phi_init_components)
+		}
 
-			if local > 0 {
-				compute_reachability(g, {g.component_of[block.label]}, g.component_cons, local, &reachability, BIT_FWD)
+		for _, block in g.blocks {
+			for instr in block.data {
+				local: ir.Local
+
+				switch instr in instr {
+				case ir.Instr2: local = instr.dst
+				case ir.Instr1: local = instr.dst
+				case ir.Load: local = instr.dst
+				case ir.Store:
+				case ir.Call: local = instr.dst
+				case ir.PhiWrite:
+					arr := phi_init_components[instr.dst]
+					append(&arr, g.component_of[block.label])
+					phi_init_components[instr.dst] = arr
+
+					continue
+				}
+
+				if local > 0 {
+					compute_reachability(
+						g,
+						{g.component_of[block.label]},
+						g.component_cons,
+						local,
+						&reachability,
+						BIT_FWD,
+					)
+				}
 			}
+		}
+
+		for local, comps in phi_init_components {
+			comps := compact(comps[:])
+			slice.sort(comps)
+
+			compute_reachability(g, comps[:], g.component_cons, local, &reachability, BIT_FWD)
 		}
 	}
 
@@ -269,10 +300,9 @@ extract_block_locals :: proc(b: ir.Block, data: $T, $func: proc(data: T, local: 
 			for arg in instr.args {
 				wrapper(data, arg)
 			}
-		case ir.Phi:
+		case ir.PhiWrite:
 			wrapper(data, instr.dst)
-			wrapper(data, instr.label_val)
-			wrapper(data, instr.other_val)
+			wrapper(data, instr.val)
 		}
 	}
 
@@ -329,7 +359,7 @@ solve_linear_interference :: proc(
 		case ir.Load: dst = instr.dst
 		case ir.Store:
 		case ir.Call: dst = instr.dst
-		case ir.Phi: dst = instr.dst
+		case ir.PhiWrite: dst = instr.dst // multiple phi writes to same dst cannot happen in the same block per invariant
 		}
 
 		if dst <= 0 {
@@ -394,10 +424,9 @@ solve_linear_interference :: proc(
 				for arg in instr.args {
 					add_last_use(s, arg, idx + 1)
 				}
-			case ir.Phi:
+			case ir.PhiWrite:
 				add_last_use(s, instr.dst, idx + 1)
-				add_last_use(s, instr.label_val, idx + 1)
-				add_last_use(s, instr.other_val, idx + 1)
+				add_last_use(s, instr.val, idx + 1)
 			}
 		}
 	}
@@ -481,18 +510,10 @@ is_local_used :: proc(l: ir.Local, b: ir.Block) -> bool {
 
 	for instr in b.data {
 		switch instr in instr {
-		case ir.Instr2: if instr.lhs == l || instr.rhs == l || instr.dst == l {
-					return true
-				}
-		case ir.Instr1: if instr.val == l || instr.dst == l {
-					return true
-				}
-		case ir.Load: if instr.addr == l || instr.dst == l {
-					return true
-				}
-		case ir.Store: if instr.addr == l || instr.val == l {
-					return true
-				}
+		case ir.Instr2: return instr.lhs == l || instr.rhs == l || instr.dst == l
+		case ir.Instr1: return instr.val == l || instr.dst == l
+		case ir.Load: return instr.addr == l || instr.dst == l
+		case ir.Store: return instr.addr == l || instr.val == l
 		case ir.Call:
 			if instr.f == l || instr.dst == l {
 				return true
@@ -502,9 +523,8 @@ is_local_used :: proc(l: ir.Local, b: ir.Block) -> bool {
 					return true
 				}
 			}
-		case ir.Phi: if instr.dst == l || instr.label_val == l || instr.other_val == l {
-					return true
-				}
+			return false
+		case ir.PhiWrite: return instr.dst == l || instr.val == l
 		}
 	}
 
@@ -513,4 +533,19 @@ is_local_used :: proc(l: ir.Local, b: ir.Block) -> bool {
 
 destroy_interference :: proc(i: Interference) {
 	delete(i)
+}
+
+compact :: proc(s: $S/[]$T) -> S where intrinsics.type_is_comparable(T) {
+	if len(s) == 0 {
+		return s
+	}
+
+	idx := 1
+	for i in 1 ..< len(s) {
+		if s[i] != s[i - 1] {
+			s[idx] = s[i]; idx += 1
+		}
+	}
+
+	return s[:idx]
 }

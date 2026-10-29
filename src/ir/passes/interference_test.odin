@@ -337,3 +337,55 @@ test_interference_abs2 :: proc(t: ^testing.T) {
 
 	do_test_interference(t, func = func, want = {{2, 3}, {4, 5}, {3, 5}, {3, 4}, {3, 6}})
 }
+
+@(test)
+test_interference_phi :: proc(t: ^testing.T) {
+	func := ir.FuncDef {
+		id     = 1,
+		args   = {2, 3, 4},
+		blocks = {
+			{label = 10, action = ir.ActionCond{cond = ir.Local(2), non_zero_block = 20, zero_block = 30}},
+			{
+				label  = 20,
+				data   = { 	//
+					ir.Instr1{dst = 999, op = .COPY, val = ir.Word(123123)},
+					ir.Instr1{dst = 6, op = .COPY, val = ir.Local(3)},
+					ir.Instr1{dst = 998, op = .COPY, val = ir.Local(999)},
+					ir.PhiWrite{dst = 8, val = ir.Local(6)},
+				},
+				action = ir.ActionJump(40),
+			},
+			{
+				label  = 30,
+				data   = { 	//
+					ir.Instr1{dst = 888, op = .COPY, val = ir.Word(123123)},
+					ir.Instr1{dst = 7, op = .COPY, val = ir.Local(4)},
+					ir.Instr1{dst = 887, op = .COPY, val = ir.Local(888)},
+					ir.PhiWrite{dst = 8, val = ir.Local(7)},
+				},
+				action = ir.ActionJump(40),
+			},
+			{label = 40, action = ir.ActionReturn(ir.Local(8))},
+		},
+	}
+	ir.cleanup_func(&func)
+
+	do_test_interference(
+		t,
+		func = func,
+		want = { 	//
+			{2, 3},
+			{3, 4},
+			{2, 4},
+			{3, 999},
+			{4, 888},
+			{6, 999},
+			{6, 999},
+			{6, 998},
+			{8, 998},
+			{7, 888},
+			{7, 887},
+			{8, 887},
+		},
+	)
+}

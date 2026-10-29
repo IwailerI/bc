@@ -305,23 +305,15 @@ emit_instr :: proc(dst: ^[dynamic]Token, i: ir.Instr) {
 		}
 
 		push_tokens(dst, Punct(")"), Whitespace("\n"))
-	case ir.Phi:
+	case ir.PhiWrite:
 		push_tokens(
 				dst,
 				Whitespace("\t"),
 				i.dst,
 				Whitespace(" "),
-				Punct("="),
+				Operator("PHI_WRITE"),
 				Whitespace(" "),
-				Operator("PHI"),
-				Whitespace(" "),
-				i.label,
-				Punct("="),
-				i.label_val,
-				Whitespace(" "),
-				Keyword("else"),
-				Whitespace(" "),
-				i.other_val,
+				i.val,
 				Whitespace("\n"),
 			)
 	case:

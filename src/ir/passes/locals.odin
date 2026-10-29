@@ -34,10 +34,9 @@ compute_locals :: proc(g: BlockGraph) -> []ir.Local {
 				for arg in instr.args {
 					locals[arg.(ir.Local) or_continue] = {}
 				}
-			case ir.Phi:
+			case ir.PhiWrite:
 				locals[instr.dst] = {}
-				locals[instr.label_val.(ir.Local) or_else 0] = {}
-				locals[instr.other_val.(ir.Local) or_else 0] = {}
+				locals[instr.val.(ir.Local) or_else 0] = {}
 			}
 		}
 	}
