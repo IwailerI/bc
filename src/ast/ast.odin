@@ -2,8 +2,6 @@ package ast
 
 import "../tokenizer"
 
-EOF :: 0
-
 Node :: struct {
 	span:          tokenizer.Span,
 	concrete_node: AnyNode,

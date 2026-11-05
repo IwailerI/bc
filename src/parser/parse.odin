@@ -5,7 +5,7 @@ import "core:strings"
 import "../ast"
 import "../tokenizer"
 
-EOF :: ast.EOF
+EOF :: 4 // ASCII EOT
 
 parse :: proc(src: string) -> (result: []^ast.Def, errors: []ParseError) {
 	drop_comments :: proc(it: rawptr) -> (tokenizer.Token, bool) {
@@ -209,7 +209,7 @@ parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: 
 			ok = true
 			switch t.text[2] {
 			case '0': val = 0
-			case 'e': val = ast.EOF
+			case 'e': val = EOF
 			case 't': val = '\t'
 			case 'n': val = '\n'
 			case '\'', '(', ')', '*', '"': val = u64(t.text[2])

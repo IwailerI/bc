@@ -5,8 +5,7 @@ import "base:runtime"
 
 import "linux"
 
-EOF :: -1 // TODO: fix this mess
-EOF_BYTE :: transmute(u8)i8(EOF)
+EOF :: 4 // ASCII EOT
 
 @(export)
 char :: proc "c" (data: [^]byte, i: i64) -> i64 {

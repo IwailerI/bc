@@ -7,7 +7,7 @@ to_string :: proc "contextless" (s: [^]byte) -> string {
 		return ""
 	}
 	size: int
-	for ; s[size] != EOF_BYTE; size += 1 {  }
+	for ; s[size] != EOF; size += 1 {  }
 	return string(s[:size])
 }
 

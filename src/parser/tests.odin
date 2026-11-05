@@ -357,7 +357,7 @@ test_parse_int :: proc(t: ^testing.T) {
 		// Character
 		{"'a'", false, 'a'},
 		{"'*n'", false, '\n'},
-		{"'*e'", false, ast.EOF},
+		{"'*e'", false, EOF},
 		{"'*0'", false, 0},
 		{"'**'", false, '*'},
 		// Errors
