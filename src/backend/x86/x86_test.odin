@@ -39,6 +39,13 @@ tu_from_source :: proc(t: ^testing.T, src: string) -> ir.TranslationUnit {
 		delete(res)
 	}
 
+	log.debug("====== AST ======")
+	for def in res {
+		s := ast.print_schema_to_string(def)
+		log.debug(s)
+		delete(s)
+	}
+
 	return ir.new_from_ast(res)
 }
 
@@ -1113,4 +1120,38 @@ test_goto2 :: proc(t: ^testing.T) {
 	}
 
 	run_exec_test1(t, judge, SRC, {0, 100, 43})
+}
+
+@(test)
+test_switch :: proc(t: ^testing.T) {
+	SRC :: ```
+		func (x) {
+			switch (x) {
+			case 0:
+				return 0;
+			case 1:
+				return 111;
+			case 2:
+			case 3:
+				return 2323;
+
+			case 4:
+				break;
+				return -99999;
+			}
+
+			return -1;
+		}
+	```
+
+	judge :: proc "c" (x: i64) -> i64 {
+		switch x {
+		case 0: return 0
+		case 1: return 111
+		case 2, 3: return 2323
+		case: return -1
+		}
+	}
+
+	run_exec_test1(t, judge, SRC, {0, 1, 2, 3, 4, 100})
 }
