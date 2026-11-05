@@ -154,8 +154,18 @@ new_from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
 // cleanup_func removes 'fallthrough' actions (action == nil) and replaced them with explicit jumps.
 cleanup_func :: proc(func: ^FuncDef) {
 	for &block, idx in func.blocks[:len(func.blocks) - 1] {
-		if block.action == nil {
-			block.action = ActionJump(func.blocks[idx + 1].label)
+		next_block := func.blocks[idx + 1].label
+		#partial switch action in block.action {
+		case nil: block.action = ActionJump(next_block)
+		case ActionCond:
+			cond := action
+			if cond.non_zero_block <= 0 {
+				cond.non_zero_block = next_block
+			}
+			if cond.zero_block <= 0 {
+				cond.zero_block = next_block
+			}
+			block.action = cond
 		}
 	}
 }

@@ -1,6 +1,5 @@
 package passes
 
-import "core:fmt"
 import "src:ir"
 
 NEED_COMPONENTS: bit_set[Pass] : {.COMPONENTS} | NEED_PRED
@@ -45,6 +44,8 @@ compute_components :: proc(g: BlockGraph) -> (Components, ComponentOf, Component
 		s.children(s.graph, block^, &children)
 
 		for child in children {
+			assert(child > 0)
+
 			if child in s.visited {
 				continue
 			}

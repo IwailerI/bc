@@ -1132,11 +1132,11 @@ test_switch :: proc(t: ^testing.T) {
 			case 1:
 				return 111;
 			case 2:
+				x++;
 			case 3:
-				return 2323;
+				return x;
 
 			case 4:
-				break;
 				return -99999;
 			}
 
@@ -1148,7 +1148,9 @@ test_switch :: proc(t: ^testing.T) {
 		switch x {
 		case 0: return 0
 		case 1: return 111
-		case 2, 3: return 2323
+		case 2: return x + 1
+		case 3: return x
+		case 4: return -99999
 		case: return -1
 		}
 	}

@@ -387,6 +387,30 @@ compile_stmt :: proc(s: ^FuncState, stmt: ^ast.Stmt) {
 		push(s, ActionJump(start))
 		push(s, end)
 	case ^ast.SwitchStmt:
+		val := compile_rvalue(s, data.val)
+
+		labels := make([]Label, len(data.cases))
+		defer delete(labels)
+
+		for &label in labels {
+			label = Label(new_id(s))
+		}
+		end := Label(new_id(s))
+
+		for c, idx in data.cases {
+			cond := Local(new_id(s))
+
+			push(s, Instr2{dst = cond, lhs = val, rhs = Word(c.val.value), op = .EQ})
+			push(s, ActionCond{cond = cond, non_zero_block = labels[idx]})
+		}
+		push(s, ActionJump(end))
+
+		for c, idx in data.cases {
+			push(s, labels[idx])
+			compile_stmt(s, c.body)
+		}
+		push(s, end)
+
 	case ^ast.GotoStmt:
 		l := s.labels[data.label.name]
 		push(s, ActionJump(l))
