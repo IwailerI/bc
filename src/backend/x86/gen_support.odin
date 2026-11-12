@@ -5,18 +5,20 @@ import "core:rexcode/isa/x86"
 
 import "src:ir"
 
-in_range :: proc "contextless" (val: ir.Operand, lo: i64, hi: i64) -> bool {v := i64(val.(ir.Word) or_return)
+in_range :: proc "contextless" (val: ir.Operand, lo: i64, hi: i64) -> bool {
+	v := i64(val.(ir.Word) or_return)
 	return lo <= v && v <= hi
 }
 
-emit_mov_r64_global :: proc(s: ^FuncCompilerState, dst: x86.GPR64, src: ir.Global) {
+emit_mov_r64_global :: proc(s: ^CompilerState, dst: x86.GPR64, src: ir.Global) {
 	operand: x86.Operand
 
-	label := s.globals[src]
-	if src in s.is_func {
-		operand = x86.op_mem(x86.mem_rip_label(label), 4)
+	global := s.globals[src]
+	if global.type == .DATA {
+		// FIXME: this is sus
+		operand = x86.op_imm_label(global.label)
 	} else {
-		operand = x86.op_imm_label(label)
+		operand = x86.op_mem(x86.mem_rip_label(global.label), 4)
 	}
 	append(
 		&s.instr_buf,

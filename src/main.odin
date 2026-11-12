@@ -2,135 +2,65 @@ package main
 
 import "core:flags"
 import "core:fmt"
-import "core:io"
 import "core:log"
 import "core:os"
+import "src:parser"
 
-import "ast"
-import "backend/qbe"
-import "checker"
-import "parser"
-import "tokenizer"
+import "src:tokenizer"
+
+args := struct {
+	inp:   ^os.File `args:"file=r"`,
+	emit:  Emit,
+	color: bool,
+} {
+	inp  = os.stdin,
+	emit = .EXECUTABLE,
+}
 
 Emit :: enum {
 	TOKENS,
 	AST,
-	QBE_IR,
-}
-
-Options :: struct {
-	emit: Emit,
+	IR,
+	ASM,
+	OBJ,
+	EXECUTABLE,
 }
 
 main :: proc() {
 	context.logger = log.create_console_logger()
 
-	opt: Options
-	flags.parse_or_exit(&opt, os.args)
+	flags.parse_or_exit(&args, os.args)
 
-	code: int
-	switch opt.emit {
-	case .TOKENS: code = emit_tokens(opt)
-	case .AST: code = emit_ast(opt)
-	case .QBE_IR: code = emit_qbe_ir(opt)
-	case: panic("bad emit option")
-	}
-
-	os.exit(code)
-}
-
-emit_tokens :: proc(opt: Options) -> int {
-	input, err := os.read_entire_file(os.stdin, context.allocator)
+	source, err := os.read_entire_file(args.inp, context.allocator)
 	if err != nil {
-		fmt.panicf("could not read file: %v", err)
-	}
-	defer delete(input)
-
-	it := tokenizer.Iterator {
-		src = string(input),
-	}
-	for tok in tokenizer.iterate(&it) {
-		fmt.printfln("%20v (% 3d:% 3d) %q", tok.kind, tok.span.start, tok.span.end, tok.text)
+		log.panicf("read input: %v", err)
 	}
 
-	return 0
-}
+	if args.emit == .TOKENS {
+		tokens: [dynamic]tokenizer.Token
+		defer delete(tokens)
 
-emit_ast :: proc(opt: Options) -> int {
-	input, err := os.read_entire_file(os.stdin, context.allocator)
-	if err != nil {
-		fmt.panicf("could not read file: %v", err)
-	}
-	defer delete(input)
-
-	defs, errs := parser.parse(string(input))
-	log.infof("parsed %d definitions (%d errors)", len(defs), len(errs))
-
-	for def in defs {
-		ast.print_scheme(os.to_stream(os.stdout), def)
-		fmt.println()
-
-		ast.destroy(def)
-	}
-	delete(defs)
-
-	src := parser.make_source(string(input))
-	defer parser.destroy_source(src)
-
-	w := os.to_stream(os.stderr)
-	for err in errs {
-		parser.pretty_print_error(w, src, err)
-	}
-
-	delete(errs)
-
-	return 0 if len(errs) == 0 else 1
-}
-
-emit_qbe_ir :: proc(opt: Options) -> int {
-	input, err := os.read_entire_file(os.stdin, context.allocator)
-	if err != nil {
-		fmt.panicf("could not read file: %v", err)
-	}
-	defer delete(input)
-
-	file, errs := parser.parse(string(input))
-	defer {
-		for def in file {
-			ast.destroy(def)
-		}
-		delete(file)
-	}
-
-	{
-		defer delete(errs)
-
-		src := parser.make_source(string(input))
-		defer parser.destroy_source(src)
-
-		w := os.to_stream(os.stderr)
-		for err in errs {
-			parser.pretty_print_error(w, src, err)
+		token_iterator := tokenizer.Iterator {
+			src = string(source),
 		}
 
-		if len(errs) > 0 {
-			return 1
+		for tok in tokenizer.iterate(&token_iterator) {
+			append(&tokens, tok)
 		}
+
+		for tok in tokens {
+			fmt.printfln("[%d:%d] %v %q", tok.span.start, tok.span.end, tok.kind, tok.text)
+		}
+
+		if len(token_iterator.src) > 0 {
+			fmt.printfln("following was not tokenized: %q", token_iterator.src)
+		}
+
+		return
 	}
 
-	{
-		errs := checker.check(file)
-		defer delete(errs)
-
-		for err in errs {
-			fmt.fprintfln(os.stderr, "%w", err)
-		}
-
-		if len(errs) > 0 {
-			return 1
-		}
+	defs, errs := parser.parse(string(source))
+	if len(errs) > 0 {
+		parser.pretty_print_error
 	}
-
-	qbe.compile(os.to_stream(os.stdout), file)
-	return 0
 }

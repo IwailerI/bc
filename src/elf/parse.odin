@@ -1,6 +1,5 @@
 package elf
 
-import "core:bytes"
 import "core:fmt"
 import "core:slice"
 import "core:strings"
@@ -57,7 +56,7 @@ EMachine :: enum u16le {
 	RISCV      = 0xf3,
 }
 
-Header :: struct #packed {
+RawHeader :: struct #packed {
 	magic:         [4]byte `fmt:"s"`,
 	class:         EIClass,
 	data:          EIData,
@@ -79,7 +78,7 @@ Header :: struct #packed {
 	sh_num:        u16le,
 	sh_str_ndx:    u16le,
 }
-#assert(size_of(Header) == 0x40)
+#assert(size_of(RawHeader) == 0x40)
 
 PType :: enum u32le {
 	NULL,
@@ -98,7 +97,7 @@ PFlag :: enum {
 	R,
 }
 
-ProgramHeaderEntry :: struct #packed {
+RawProgramHeader :: struct #packed {
 	type:   PType,
 	flags:  bit_set[PFlag;u32le],
 	offset: u64le,
@@ -108,7 +107,7 @@ ProgramHeaderEntry :: struct #packed {
 	memsz:  u64le,
 	align:  u64le,
 }
-#assert(size_of(ProgramHeaderEntry) == 0x38)
+#assert(size_of(RawProgramHeader) == 0x38)
 
 SHType :: enum u32le {
 	NULL          = 0,
@@ -129,6 +128,7 @@ SHType :: enum u32le {
 	GROUP         = 0x11,
 	SYNTAB_SHNDX  = 0x12,
 	NUM           = 0x13,
+	X86_64_UNWIND = 0x70000001,
 }
 
 SHFlag :: enum {
@@ -145,7 +145,7 @@ SHFlag :: enum {
 	TLS,
 }
 
-SectionHeaderEntry :: struct #packed {
+RawSectionHeader :: struct #packed {
 	name:       u32le,
 	type:       SHType,
 	flag:       bit_set[SHFlag;u64le],
@@ -157,37 +157,37 @@ SectionHeaderEntry :: struct #packed {
 	addr_align: u64le,
 	ent_size:   u64le,
 }
-#assert(size_of(SectionHeaderEntry) == 0x40)
+#assert(size_of(RawSectionHeader) == 0x40)
 
 @(require_results)
 parse :: proc(b: []byte, allocator := context.allocator) -> File {
-	if len(b) < size_of(Header) {
+	if len(b) < size_of(RawHeader) {
 		panic("elf: truncated header")
 	}
 
-	header := (^Header)(raw_data(b))^
+	raw_header := (^RawHeader)(raw_data(b))^
 
 	switch {
-	case header.magic != MAGIC: panic("elf: wrong magic")
-	case header.class != .CLASS64: panic("elf: wrong ei class")
-	case header.data != .LITTLE_ENDIAN: panic("elf: wrong data")
-	case header.version != 1 || header.version != 1: panic("elf: wrong version")
-	case header.eh_size != size_of(Header): panic("elf: wrong header size")
-	case header.ph_ent_size > 0 && header.ph_ent_size != size_of(ProgramHeaderEntry):
+	case raw_header.magic != MAGIC: panic("elf: wrong magic")
+	case raw_header.class != .CLASS64: panic("elf: wrong ei class")
+	case raw_header.data != .LITTLE_ENDIAN: panic("elf: wrong data")
+	case raw_header.version != 1 || raw_header.version != 1: panic("elf: wrong version")
+	case raw_header.eh_size != size_of(RawHeader): panic("elf: wrong header size")
+	case raw_header.ph_ent_size > 0 && raw_header.ph_ent_size != size_of(RawProgramHeader):
 		panic("elf: wrong program header entry size")
-	case header.sh_ent_size > 0 && header.sh_ent_size != size_of(SectionHeaderEntry):
+	case raw_header.sh_ent_size > 0 && raw_header.sh_ent_size != size_of(RawSectionHeader):
 		panic("elf: wrong section header entry size")
 	}
 
-	fmt.printfln("Header: %#w", header)
+	fmt.printfln("Header: %#w", raw_header)
 
-	section_data := b[header.sh_off:][:header.sh_ent_size * header.sh_num]
-	raw_sections := slice.reinterpret([]SectionHeaderEntry, section_data)
+	section_data := b[raw_header.sh_off:][:raw_header.sh_ent_size * raw_header.sh_num]
+	raw_sections := slice.reinterpret([]RawSectionHeader, section_data)
 
-	program_header_data := b[header.ph_off:][:header.ph_num * header.ph_ent_size]
-	raw_program_headers := slice.reinterpret([]ProgramHeaderEntry, program_header_data)
+	program_header_data := b[raw_header.ph_off:][:raw_header.ph_num * raw_header.ph_ent_size]
+	raw_program_headers := slice.reinterpret([]RawProgramHeader, program_header_data)
 
-	strtab := raw_sections[header.sh_str_ndx]
+	strtab := raw_sections[raw_header.sh_str_ndx]
 	if strtab.type != .STRTAB {
 		panic("elf: strtab type is not STRTAB")
 	}
@@ -197,9 +197,13 @@ parse :: proc(b: []byte, allocator := context.allocator) -> File {
 	sections: []Section = make([]Section, len(raw_sections), allocator)
 	for section, idx in raw_sections {
 		cname := cstring(raw_data(strdata[section.name:]))
-		name := strings.clone_from(cname, allocator = allocator)
+		name := strings.clone_from(cname, allocator)
 
-		data := slice.clone(b[section.offset:][:section.size], allocator)
+		data: []byte
+
+		if section.type != .NOBITS {
+			data = slice.clone(b[section.offset:][:section.size], allocator)
+		}
 
 		sections[idx] = Section {
 			type       = section.type,
@@ -209,12 +213,35 @@ parse :: proc(b: []byte, allocator := context.allocator) -> File {
 			info       = u32(section.info),
 			addr_align = u64(section.addr_align),
 			ent_size   = u64(section.ent_size),
+			size       = u64(section.size),
 			name       = name,
 			data       = data,
 		}
 
 		if section.type == .RELA && section.ent_size == size_of(Rela64) {
 			sections[idx].rela = slice.reinterpret([]Rela64, data)
+		}
+
+		if section.type == .SYMTAB && section.ent_size == size_of(RawSymbol) {
+			rawsyms := slice.reinterpret([]RawSymbol, data)
+			syms: []Symbol = make([]Symbol, len(rawsyms), allocator)
+
+			for sym, idx in rawsyms {
+				cname := cstring(raw_data(strdata[sym.name:]))
+				name := strings.clone_from(cname, allocator)
+
+				syms[idx] = Symbol {
+					name        = name,
+					type        = sym.type,
+					bind        = sym.bind,
+					visibility  = sym.visibility,
+					section_idx = uint(sym.shndx),
+					value       = u64(sym.value),
+					size        = u64(sym.size),
+				}
+			}
+
+			sections[idx].symtab = syms
 		}
 	}
 
@@ -225,13 +252,23 @@ parse :: proc(b: []byte, allocator := context.allocator) -> File {
 
 		program_headers[idx] = ProgramHeader {
 			type  = prog_header.type,
-			flags = prog_header.flags,
+			flags = transmute_bitsets(prog_header.flags, bit_set[PFlag]),
 			vaddr = u64(prog_header.vaddr),
 			paddr = u64(prog_header.paddr),
 			memsz = u64(prog_header.memsz),
 			align = u64(prog_header.align),
 			data  = data,
 		}
+	}
+
+	header := Header {
+		os_abi      = raw_header.os_abi,
+		abi_version = raw_header.abi_version,
+		type        = raw_header.type,
+		machine     = raw_header.machine,
+		version     = u32(raw_header.version),
+		entry       = u64(raw_header.entry),
+		flags       = u32(raw_header.flags),
 	}
 
 	return File{header = header, sections = sections, program_headers = program_headers}

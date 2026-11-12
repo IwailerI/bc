@@ -5,9 +5,10 @@ import "src:ast"
 Word :: u64
 
 TranslationUnit :: struct {
-	data:     []DataDef,
-	external: []ExternalDef,
-	funcs:    []FuncDef,
+	main_func: Global,
+	data:      []DataDef,
+	external:  []ExternalDef,
+	funcs:     []FuncDef,
 }
 
 // DataDef is a definition a global mutable array.
@@ -25,6 +26,12 @@ DataElem :: union {
 	Global,
 }
 
+// ExternalDef is an extrn definition.
+// It MUST be either
+// - global vector named "argv"
+// - global function
+//
+// Note that global externally defined variables are not supported :D (excluding argv).
 ExternalDef :: struct {
 	id:   Global,
 	name: string,

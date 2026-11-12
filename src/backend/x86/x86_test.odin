@@ -154,9 +154,8 @@ make_exec_test :: proc "contextless" (
 					delete(s.globals)
 					delete(s.instr_buf)
 					delete(s.label_buf)
-					delete(s.is_func)
 				}
-				compile_globals(&s)
+				register_globals(&s)
 
 				for func in tu.funcs {
 					compile_func(&s, func)
@@ -188,7 +187,7 @@ make_exec_test :: proc "contextless" (
 					return
 				}
 
-				label := s.globals[tu.funcs[0].id]
+				label := s.globals[tu.funcs[0].id].label
 				addr := uintptr(raw_data(buf)) + uintptr(s.label_buf[label])
 				func = rawptr(addr)
 			}

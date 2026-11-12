@@ -13,6 +13,7 @@ Name :: struct {
 }
 
 NameKind :: enum {
+	INVALID,
 	EXTERNAL,
 	DATA,
 	FUNC,
@@ -58,7 +59,12 @@ from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
 		append(&s.data, DataDef{id = Global(id), data = res[:], size = len(data)})
 	}
 
-	return TranslationUnit{data = s.data[:], external = s.external[:], funcs = s.funcs[:]}
+	return TranslationUnit {
+		data = s.data[:],
+		external = s.external[:],
+		funcs = s.funcs[:],
+		main_func = s.name_map["main"].id,
+	}
 }
 
 register_definitions :: proc(s: ^State, file: []^ast.Def) {

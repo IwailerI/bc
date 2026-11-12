@@ -2,6 +2,7 @@ package parser
 
 import "core:fmt"
 import "core:io"
+import "core:strings"
 
 import "../tokenizer"
 
@@ -35,6 +36,13 @@ BadTokenKind :: enum {
 BadStringEscapeError :: struct {
 	token: tokenizer.Token,
 	span:  tokenizer.Span,
+}
+
+error_string :: proc(src: Source, err: ParseError, allocator := context.allocator) -> string {
+	sb: strings.Builder
+	pretty_print_error(strings.to_stream(&sb), src, err)
+
+	return strings.to_string(sb)
 }
 
 pretty_print_error :: proc(w: io.Writer, src: Source, err: ParseError) {

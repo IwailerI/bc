@@ -15,9 +15,11 @@ emit_op_load :: proc(s: ^FuncCompilerState, addr: ir.Operand, dst: ir.Local) {
 				x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_only(x86.RAX)))
 				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 			}
+
 	case ir.Global:
-		if addr in s.is_func {
-			src := x86.mem_rip_label(s.globals[addr])
+		global := s.globals[addr]
+		if global.type in (bit_set[GlobalType]{.FUNC, .EXTERNAL_FUNC}) {
+			src := x86.mem_rip_label(global.label)
 			switch dst in s.locals[dst] {
 			case x86.GPR64: x86.emit_lea(&s.instr_buf, dst, src)
 			case StackSlot:

@@ -1,23 +1,30 @@
 package elf
 
+import "core:math/bits"
+
 RelaType :: enum u32 {
 	NONE,
 	ABS64 = 1,
 	PC_REL32 = 2,
 	PC_REL_PLT = 4,
+	ABS32 = 10,
+	ABS32S = 11,
 	GOTPCRELX = 41,
 }
 
-is_valid_rela_type :: proc(t: RelaType) -> bool {
-	@(static, rodata)
-	valid := bit_set[0 ..= int(max(RelaType))] {
-		int(RelaType.ABS64),
-		int(RelaType.PC_REL32),
-		int(RelaType.PC_REL_PLT),
-		int(RelaType.GOTPCRELX),
-	}
+@(private)
+valid_rela_types: bit_set[int(min(RelaType)) ..= int(max(RelaType));u64]
 
-	return t >= min(RelaType) && t <= max(RelaType) && int(t) in valid
+@(private, init)
+init_valid_rela_type :: proc "contextless" () {
+	for t in RelaType {
+		valid_rela_types |= {int(t)}
+	}
+	valid_rela_types &~= {int(RelaType.NONE)}
+}
+
+is_valid_rela_type :: proc(t: RelaType) -> bool {
+	return int(t) in valid_rela_types
 }
 
 Rela64 :: struct #packed {
@@ -30,58 +37,74 @@ Rela64 :: struct #packed {
 }
 
 @(private)
-RelaData :: struct {
-	size: enum {
-		INVALID,
-		U64,
-		I32,
-	},
-	ops:  bit_set[RelaOperand],
+RelaSize :: enum {
+	INVALID,
+	U64,
+	I32,
+	U32,
 }
 
 @(private)
-RelaOperand :: enum {
-	S,
-	A,
-	P, // must be provided negative
-	L,
-	G, // global offset into GOT
+RelaData :: struct {
+	size: RelaSize,
+	ops:  bit_set[enum {
+		S,
+		GOT_S,
+		A,
+		P,
+	}],
 }
 
 @(private, rodata)
 rela_data := #sparse[RelaType]RelaData {
-	.NONE = {},
-	.ABS64 = {size = .U64, ops = {.S, .A}},
-	.PC_REL32 = {size = .I32, ops = {.S, .A, .P}},
-	.PC_REL_PLT = {size = .I32, ops = {.L, .A, .P}},
-	.GOTPCRELX = {size = .I32, ops = {.G, .A, .P}},
+	.NONE       = {},
+	.ABS64      = {.U64, {.S, .A}},
+	.PC_REL32   = {.I32, {.S, .A, .P}},
+	.PC_REL_PLT = {.I32, {.S, .A, .P}}, // statically resolved same as PC_REL32
+	.ABS32      = {.U32, {.S, .A}},
+	.ABS32S     = {.I32, {.S, .A}},
+	.GOTPCRELX  = {.I32, {.GOT_S, .A, .P}},
+}
+
+@(private, rodata)
+rela_size_data := [RelaSize]struct {
+	lo, hi: i128,
+	size:   uint,
+} {
+	.INVALID = {},
+	.U64 = {size = 8, lo = i128(min(i64)), hi = i128(max(i64))},
+	.I32 = {size = 4, lo = i128(min(i32)), hi = i128(max(i32))},
+	.U32 = {size = 4, lo = i128(min(u32)), hi = i128(max(u32))},
 }
 
 @(private)
-do_rela :: proc(t: RelaType, vals: [RelaOperand]i64, dst: []byte) {
-	assert(is_valid_rela_type(t))
+rela_requires_got :: proc(t: RelaType) -> bool {
+	return is_valid_rela_type(t) && .GOT_S in rela_data[t].ops
+}
 
-	data := rela_data[t]
+@(private)
+do_rela :: proc(r: Rela64, dst: [^]byte, s, a, p, got_s: i64) {
+	assert(is_valid_rela_type(r.type))
 
-	res: i64 = 0
-	for val, key in vals {
-		if key in data.ops {
-			res += val
-		}
+	add :: proc(#any_int a: i128, #any_int b: i128) -> i128 {
+		res, overflow := bits.overflowing_add(a, b)
+		assert(!overflow)
+		return res
 	}
 
-	b := transmute([8]byte)i64le(res)
+	data := rela_data[r.type]
 
-	n: int
-	#partial switch data.size {
-	case .U64: n = 8
-	case .I32:
-		n = 4
-		if res < i64(min(i32)) || res > i64(max(i32)) {
-			panic("rel32 overflows i32")
-		}
-	case: panic("invalid size for relocation")
-	}
+	res: i128 = 0
+	if .S in data.ops { res = add(res, s) }
+	if .GOT_S in data.ops { res = add(res, got_s) }
+	if .A in data.ops { res = add(res, a) }
+	if .P in data.ops { res = add(res, p) }
 
-	copy(dst, b[:n])
+	sdata := rela_size_data[data.size]
+
+	assert(sdata.lo <= res && res <= sdata.hi)
+
+	bytes := transmute([8]byte)(i64le(res))
+
+	copy(dst[:sdata.size], bytes[:sdata.size])
 }

@@ -31,11 +31,28 @@ main :: proc() {
 
 	found_types: map[elf.RelaType]bool
 
+	found_type_flags: map[struct {
+		type: elf.SHType,
+		flag: bit_set[elf.SHFlag;u64le],
+	}]string
+
 	for section in f.sections {
+		found_type_flags[{section.type, section.flags}] = section.name
 		for rel in section.rela {
 			found_types[rel.type] = true
 		}
 	}
 
 	fmt.printfln("found relacation types: %#w", found_types)
+	fmt.printfln("found section types: %#w", found_type_flags)
+
+	for section in f.sections {
+		if len(section.symtab) == 0 {
+			continue
+		}
+		fmt.printfln("section %s", section.name)
+		for sym in section.symtab {
+			fmt.printfln("%w", sym)
+		}
+	}
 }
