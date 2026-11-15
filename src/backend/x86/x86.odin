@@ -1,4 +1,3 @@
-#+private
 package x86
 
 import "base:runtime"
@@ -79,7 +78,15 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 		SYMTAB,
 	}
 
-	sh: [Section]elf.Section
+	EMPTY_SECTION :: elf.Section {
+		name = ".empty",
+		type = .NOTE,
+	}
+
+	sh := [Section]elf.Section {
+		.NULL = {},
+		.TEXT ..= .SYMTAB      = EMPTY_SECTION,
+	}
 
 	Sym :: struct {
 		id:   ir.Global,
@@ -147,9 +154,10 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 		symtab = make([]elf.Symbol, len(symbols) + 1, arena_alloc)
 
 		sh[.SYMTAB] = {
-			name   = ".symtab",
-			type   = .SYMTAB,
-			symtab = symtab,
+			name       = ".symtab",
+			type       = .SYMTAB,
+			symtab     = symtab,
+			addr_align = 8,
 		}
 
 		for _, sym in symbols {
@@ -185,7 +193,7 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 	{ 	// .text + .rela.text
 		max_size := x86.encode_max_code_size(s.instr_buf[:])
 
-		code := vmem.arena_alloc(&underlying, uint(max_size), 0) or_return
+		code := vmem.arena_alloc(&underlying, uint(max_size), 1) or_return
 
 		relocs: [dynamic]x86.Relocation
 		defer delete(relocs)
@@ -205,10 +213,11 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 		}
 
 		sh[.TEXT] = {
-			name  = ".text",
-			type  = .PROGBITS,
-			flags = {.ALLOC, .EXECINSTR},
-			data  = code,
+			name       = ".text",
+			type       = .PROGBITS,
+			flags      = {.ALLOC, .EXECINSTR},
+			data       = code,
+			addr_align = 16,
 		}
 
 		@(static, rodata)
@@ -243,12 +252,13 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 		}
 
 		sh[.RELA_TEXT] = {
-			name  = ".rela.text",
-			type  = .RELA,
-			flags = {.INFO_LINK},
-			rela  = rela,
-			info  = u32(Section.TEXT),
-			link  = u32(Section.SYMTAB),
+			name       = ".rela.text",
+			type       = .RELA,
+			flags      = {.INFO_LINK},
+			rela       = rela,
+			info       = u32(Section.TEXT),
+			link       = u32(Section.SYMTAB),
+			addr_align = 8,
 		}
 
 		// fill offsets for known symbols
@@ -256,7 +266,6 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 			if s.label_buf[label] == x86.LABEL_UNDEFINED { continue }
 			symtab[symbol.idx].value = u64(s.label_buf[label])
 		}
-
 	}
 
 	{ 	// .data, .rela.data

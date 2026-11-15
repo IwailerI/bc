@@ -2,6 +2,7 @@ package elf
 
 import "base:intrinsics"
 import "base:runtime"
+import "core:log"
 import "core:slice"
 
 format :: proc(f: File) -> []byte {
@@ -31,13 +32,13 @@ format :: proc(f: File) -> []byte {
 		data          = .LITTLE_ENDIAN,
 		magic_version = 1,
 		eh_size       = size_of(RawHeader),
-		ph_ent_size   = size_of(RawProgramHeader),
-		ph_num        = u16le(len(f.program_headers)),
 		sh_ent_size   = u16le(size_of(RawSectionHeader)),
 		sh_num        = u16le(len(f.sections)) + 1,
 		sh_str_ndx    = u16le(len(f.sections)),
-		ph_off        = PH_OFF,
 		sh_off        = u64le(SH_OFF),
+		ph_ent_size   = size_of(RawProgramHeader),
+		ph_num        = u16le(len(f.program_headers)),
+		ph_off        = PH_OFF if len(f.program_headers) > 0 else 0,
 	}
 
 	for ph, idx in f.program_headers {
@@ -86,17 +87,26 @@ format :: proc(f: File) -> []byte {
 
 		data: []byte
 
+		log.debugf("considering section %d", idx)
 		switch {
-		case len(sh.rela) > 0:
+		case len(sh.rela) > 0 || (sh.type == .RELA && len(sh.data) == 0):
 			raw.ent_size = size_of(Rela64)
+			log.debugf("section %d is rela and has ent_size=%d", idx, raw.ent_size)
 			data = slice.reinterpret([]byte, sh.rela)
 
 		case len(sh.symtab) > 0:
+			raw.link = u32le(len(f.sections))
+			raw.ent_size = size_of(RawSymbol)
+
 			resize_log(&scratch, size_of(RawSymbol) * len(sh.symtab))
-			syms := ([^]RawSymbol)(raw_data(data))
+			syms := ([^]RawSymbol)(raw_data(scratch))
+
+			local_count: int
 
 			for sym, idx in sh.symtab {
 				raw := &syms[idx]
+
+				local_count += int(sym.bind == .LOCAL)
 
 				raw^ = {
 					name       = u32le(string_tab_get(&stab, sym.name)),
@@ -108,6 +118,8 @@ format :: proc(f: File) -> []byte {
 					size       = u64le(sym.size),
 				}
 			}
+
+			raw.info = u32le(local_count)
 
 			data = scratch[:]
 
@@ -130,11 +142,12 @@ format :: proc(f: File) -> []byte {
 	string_tab_write(stab, stab_buf)
 
 	sections[len(f.sections)] = {
-		offset = u64le(stab_offset),
-		flag   = {.STRINGS},
-		name   = u32le(strtab_name),
-		size   = u64le(stab.size),
-		type   = .STRTAB,
+		offset     = u64le(stab_offset),
+		flag       = {.STRINGS},
+		name       = u32le(strtab_name),
+		size       = u64le(stab.size),
+		type       = .STRTAB,
+		addr_align = 1,
 	}
 
 	return dst[:]

@@ -223,6 +223,7 @@ shallow_check :: proc(node: ^ast.Node, dst: ^[dynamic]Error) {
 
 @(private)
 name_check :: proc(defs: []^ast.Def, dst: ^[dynamic]Error) {
+	// TODO: loops are allowed
 	s: topological_sort.Sorter(^ast.Def)
 
 	topological_sort.init(&s)
@@ -293,11 +294,12 @@ name_check :: proc(defs: []^ast.Def, dst: ^[dynamic]Error) {
 	sorted, cycled := topological_sort.sort(&s)
 	delete(sorted)
 	delete(cycled)
-	if len(cycled) > 0 {
-		for c in cycled {
-			append(dst, InitCycle(c))
-		}
-	}
+	// TODO: loops are allowed
+	// if len(cycled) > 0 {
+	// 	for c in cycled {
+	// 		append(dst, InitCycle(c))
+	// 	}
+	// }
 }
 
 // calls f for each name in def which is non-local
