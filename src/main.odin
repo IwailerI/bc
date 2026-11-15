@@ -145,4 +145,10 @@ main :: proc() {
 
 	binary_bytes := elf.format(binary)
 	io.write_full(os.to_stream(args.out), binary_bytes)
+
+	if f_info, err := os.fstat(args.out, context.allocator); err == nil {
+		mode := f_info.mode
+		mode |= {.Execute_User}
+		os.fchange_mode(args.out, mode)
+	}
 }

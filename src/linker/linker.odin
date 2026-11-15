@@ -30,6 +30,23 @@ Symbol :: struct {
 	unit:         int,
 }
 
+@(private)
+SecID :: struct {
+	section: uint,
+	unit:    uint,
+}
+
+@(private)
+SymID :: struct {
+	unit: int, // -1 for global
+	data: union {
+		string, // object/func/...
+		uint, // section
+	},
+}
+
+PAGE :: 0x1000
+
 link :: proc(objs: ..elf.File) -> elf.File {
 	data: [dynamic]Sec
 	rodata: [dynamic]Sec
@@ -50,7 +67,10 @@ link :: proc(objs: ..elf.File) -> elf.File {
 
 		// find all relocations
 		for section, idx in obj.sections {
-			for sym in section.symtab {
+			for sym, idx in section.symtab {
+				if idx == 0 && sym.name == "" {
+					continue
+				}
 				append(&symbols, {symbol = sym, unit = unit})
 			}
 
@@ -84,12 +104,34 @@ link :: proc(objs: ..elf.File) -> elf.File {
 				assert(section.flags == {.ALLOC, .WRITE})
 				append(&bss, sec)
 
-			case .PROGBITS: switch section.flags {
-					case {.ALLOC, .EXECINSTR}: append(&text, sec)
-					case {.ALLOC, .WRITE}: append(&data, sec)
-					case {.ALLOC}: append(&rodata, sec)
-					case: fmt.panicf("link: unsuported flags for PROGBITS section: %v", section.flags)
+			case .PROGBITS:
+				if section.name == ".note.GNU-stack" {
+					if .EXECINSTR in section.flags {
+						panic("link: object requests executable stack (too bad)")
 					}
+
+					continue
+				}
+
+				flags := section.flags
+
+				// MERGE - advisory
+				// STRINGS - pure info, we don't care
+				flags &~= {.MERGE, .STRINGS}
+
+				switch flags {
+				case {.ALLOC, .EXECINSTR}: append(&text, sec)
+				case {.ALLOC, .WRITE}: append(&data, sec)
+				case {.ALLOC}: append(&rodata, sec)
+				case:
+					fmt.panicf(
+							"link: unsuported flags for PROGBITS section: %v (unit %d, section %q (#%d))",
+							section.flags,
+							unit,
+							section.name,
+							idx,
+						)
+				}
 
 			case: fmt.panicf("link: unsuported section type: %v", section.type)
 
@@ -102,49 +144,88 @@ link :: proc(objs: ..elf.File) -> elf.File {
 
 	vaddr: u64 = START_VADDR
 
+	sec_vaddr: map[SecID]u64
+
+	defer delete(sec_vaddr)
+	vaddr = align(vaddr, PAGE)
 	for &sec in rodata {
 		vaddr = align(vaddr, sec.section.addr_align)
 		sec.vaddr = vaddr
+		sec_vaddr[{uint(sec.orig_idx), uint(sec.unit)}] = vaddr
 		vaddr += max(u64(len(sec.section.data)), sec.section.size)
 	}
+	vaddr = align(vaddr, PAGE)
 	for &sec in data {
 		vaddr = align(vaddr, sec.section.addr_align)
 		sec.vaddr = vaddr
+		sec_vaddr[{uint(sec.orig_idx), uint(sec.unit)}] = vaddr
 		vaddr += max(u64(len(sec.section.data)), sec.section.size)
 	}
+	vaddr = align(vaddr, PAGE)
 	for &sec in bss {
 		vaddr = align(vaddr, sec.section.addr_align)
 		sec.vaddr = vaddr
+		sec_vaddr[{uint(sec.orig_idx), uint(sec.unit)}] = vaddr
 		vaddr += max(u64(len(sec.section.data)), sec.section.size)
 	}
+	vaddr = align(vaddr, PAGE)
 	for &sec in text {
 		vaddr = align(vaddr, sec.section.addr_align)
 		sec.vaddr = vaddr
+		sec_vaddr[{uint(sec.orig_idx), uint(sec.unit)}] = vaddr
 		vaddr += max(u64(len(sec.section.data)), sec.section.size)
 	}
 
+	vaddr = align(vaddr, PAGE)
 	got_addr := vaddr
-	ph := slice.clone(
-	[]elf.ProgramHeader {
+
+	ph := []elf.ProgramHeader {
 		{}, // NULL,
 		alloc_sec(rodata[:], {.R}),
 		alloc_sec(data[:], {.R, .W}),
 		alloc_sec(bss[:], {.R, .W}, has_body = false),
-		alloc_sec(text[:], {.X}),
-		// TODO: GOT table
-	},
-	)
+		alloc_sec(text[:], {.R, .X}),
+		{}, // GOT
+	}
 
+	// do relocations
 	symtab := process_symbols(symbols[:])
+	defer delete(symtab)
 
-	// build GOT table
-	// apply relocations
-	// TODO: relocations :(
+	got_data: map[SymID]int
+	defer delete(got_data)
+
+	relocate(rodata[:], objs, sec_vaddr, got_addr, &got_data)
+	relocate(data[:], objs, sec_vaddr, got_addr, &got_data)
+	relocate(text[:], objs, sec_vaddr, got_addr, &got_data)
+
+	if len(got_data) == 0 {
+		ph = ph[:len(ph) - 1]
+	} else {
+		got_table: []u64le = make([]u64le, len(got_data))
+
+		for sym_id, idx in got_data {
+			sym := symtab[sym_id]
+			vaddr := sec_vaddr[{sym.section_idx, uint(sym.unit)}]
+
+			got_table[idx] = u64le(vaddr + sym.value)
+		}
+
+		ph[len(ph) - 1] = {
+			align = PAGE,
+			data  = slice.reinterpret([]byte, got_table),
+			flags = {.R},
+			type  = .LOAD,
+			vaddr = got_addr,
+		}
+	}
+
+	ph = slice.clone(ph)
 
 	// find entrypoint (prob symbol _entry or such)
-	entrypoint, found_entry := symtab[{unit = -1, name = "_entrypoint"}]
+	entrypoint, found_entry := symtab[{unit = -1, data = "_entrypoint"}]
 	if !found_entry {
-		panic("linker: entrypoint undefined")
+		panic("linker: no _entrypoint")
 	}
 
 	entry_vaddr := max(u64)
@@ -165,9 +246,47 @@ link :: proc(objs: ..elf.File) -> elf.File {
 	}
 }
 
-SymID :: struct {
-	unit: int, // -1 for global
-	name: string,
+relocate :: proc(
+	secs: []Sec,
+	objs: []elf.File,
+	section_vaddr: map[SecID]u64,
+	got_base_vaddr: u64,
+	got: ^map[SymID]int,
+) {
+	for sec in secs {
+		if len(sec.relocs) == 0 {
+			continue
+		}
+
+		symtab := objs[sec.unit].sections[sec.rela_symtab].symtab
+
+		for reloc in sec.relocs {
+			sym := symtab[reloc.sym]
+
+			id := symid(Symbol{symbol = sym, unit = sec.unit})
+			assert(id.data != nil)
+
+			s := i64(section_vaddr[{unit = uint(sec.unit), section = uint(sec.orig_idx)}]) + i64(sym.value)
+
+			got_s: i64
+			if elf.rela_requires_got(reloc.type) {
+				assert(sym.type != .SECTION)
+
+				idx, ok := got[id]
+				if !ok {
+					idx = len(got)
+					got[id] = idx
+				}
+
+				got_s = i64(got_base_vaddr) + i64(idx) * 8
+			}
+
+			p := i64(sec.vaddr + reloc.offset)
+
+			dst := sec.buf[reloc.offset:]
+			elf.do_rela(reloc, raw_data(dst), s, p, got_s)
+		}
+	}
 }
 
 process_symbols :: proc(syms: []Symbol) -> map[SymID]Symbol {
@@ -177,20 +296,31 @@ process_symbols :: proc(syms: []Symbol) -> map[SymID]Symbol {
 	defer delete(undef)
 
 	for sym in syms {
-		id := SymID {
-			name = sym.name,
-			unit = sym.unit if sym.bind == .LOCAL else -1,
+		if sym.type == .SECTION {
+			continue
+		}
+
+		id := symid(sym)
+		if id.data == nil {
+			continue
 		}
 
 		assert(sym.visibility == .DEFAULT)
 		assert(sym.bind in bit_set[elf.SymbolBinding]{.GLOBAL, .LOCAL})
+		fmt.assertf(id.data != "", "symbol has no name: sym=%w", sym)
 
 		switch sym.section_idx {
 		case elf.SECTION_UNDEF: undef[id] = {}
 		case elf.SECTION_ABS: res[id] = sym
 		case elf.SECTION_COMMON, elf.SECTION_LORESERVE ..= elf.SECTION_HIRESERVE:
 			panic("linker: symbol has some resolved section index that is not supported")
-		case: res[id] = sym
+		case:
+			_, already_defined := res[id]
+			if already_defined {
+				fmt.panicf("linker: symbol %d (unit %d) defined multiple times", id.data, id.unit)
+			}
+
+			res[id] = sym
 		}
 	}
 
@@ -206,6 +336,18 @@ process_symbols :: proc(syms: []Symbol) -> map[SymID]Symbol {
 	}
 
 	return res
+}
+
+symid :: proc(s: Symbol) -> (id: SymID) {
+	id.unit = s.unit if s.bind == .LOCAL else -1
+
+	switch s.type {
+	case .NOTYPE, .OBJECT, .FUNC, .COMMON, .TLS: id.data = s.name
+	case .SECTION: id.data = s.section_idx
+	case .FILE: id.data = nil
+	}
+
+	return id
 }
 
 align :: proc(addr: u64, alignment: u64) -> u64 {
@@ -232,7 +374,7 @@ sec_size :: proc(s: []Sec) -> u64 {
 	return res
 }
 
-alloc_sec :: proc(s: []Sec, flags: bit_set[elf.PFlag], has_body := true) -> elf.ProgramHeader {
+alloc_sec :: proc(s: []Sec, flags: bit_set[elf.PFlag], align: u64 = PAGE, has_body := true) -> elf.ProgramHeader {
 	if len(s) == 0 {
 		return {}
 	}
@@ -249,10 +391,10 @@ alloc_sec :: proc(s: []Sec, flags: bit_set[elf.PFlag], has_body := true) -> elf.
 		size := sec_size({section})
 
 		if has_body {
-			section.buf = bytes[section.vaddr - base_vaddr:size]
+			section.buf = bytes[section.vaddr - base_vaddr:][:size]
 			copy(section.buf, section.section.data)
 		}
 	}
 
-	return {type = .LOAD, flags = flags, memsz = total_size, data = bytes, vaddr = base_vaddr}
+	return {type = .LOAD, flags = flags, memsz = total_size, data = bytes, vaddr = base_vaddr, align = align}
 }

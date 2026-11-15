@@ -8,10 +8,15 @@ import "core:slice"
 format :: proc(f: File) -> []byte {
 	dst: [dynamic]byte = make([dynamic]byte, 0, 10 << 10)
 
+	n_sections := len(f.sections) + 1
+	if len(f.sections) > 0 && f.sections[0].type != .NULL {
+		n_sections += 1
+	}
+
 	EH_OFF :: 0
 	PH_OFF :: EH_OFF + size_of(RawHeader)
 	SH_OFF := PH_OFF + size_of(RawProgramHeader) * len(f.program_headers)
-	HEADERS_SIZE := SH_OFF + size_of(RawSectionHeader) * (len(f.sections) + 1)
+	HEADERS_SIZE := SH_OFF + size_of(RawSectionHeader) * (n_sections)
 
 	resize_log(&dst, HEADERS_SIZE)
 
@@ -32,13 +37,13 @@ format :: proc(f: File) -> []byte {
 		data          = .LITTLE_ENDIAN,
 		magic_version = 1,
 		eh_size       = size_of(RawHeader),
-		sh_ent_size   = u16le(size_of(RawSectionHeader)),
-		sh_num        = u16le(len(f.sections)) + 1,
-		sh_str_ndx    = u16le(len(f.sections)),
-		sh_off        = u64le(SH_OFF),
-		ph_ent_size   = size_of(RawProgramHeader),
-		ph_num        = u16le(len(f.program_headers)),
-		ph_off        = PH_OFF if len(f.program_headers) > 0 else 0,
+		sh_str_ndx    = SECTION_UNDEF,
+	}
+
+	if len(f.program_headers) > 0 {
+		header.ph_ent_size = size_of(RawProgramHeader)
+		header.ph_num = u16le(len(f.program_headers))
+		header.ph_off = PH_OFF
 	}
 
 	for ph, idx in f.program_headers {
@@ -62,92 +67,105 @@ format :: proc(f: File) -> []byte {
 		assert(n == len(ph.data))
 	}
 
-	stab := string_tab_make()
-	defer string_tab_destroy(stab)
+	if len(f.sections) > 0 {
+		stab := string_tab_make()
+		defer string_tab_destroy(stab)
 
-	scratch: [dynamic]byte
-	defer delete(scratch)
+		scratch: [dynamic]byte
+		defer delete(scratch)
 
-	for sh, idx in f.sections {
-		raw := &sections[idx]
-
-		raw^ = {
-			name       = u32le(string_tab_get(&stab, sh.name)),
-			type       = sh.type,
-			flag       = transmute_bitsets(sh.flags, bit_set[SHFlag;u64le]),
-			addr       = u64le(sh.addr),
-			link       = u32le(sh.link),
-			info       = u32le(sh.info),
-			addr_align = u64le(sh.addr_align),
-			ent_size   = u64le(sh.ent_size),
-			offset     = u64le(len(dst)),
+		fsections := f.sections
+		if fsections[0].type == .NULL {
+			fsections = fsections[1:]
 		}
 
-		assert(int(len(sh.rela) > 0) + int(len(sh.symtab) > 0) <= 1)
+		sections[0] = {}
+		for sh, idx in fsections {
+			raw := &sections[idx + 1]
 
-		data: []byte
-
-		log.debugf("considering section %d", idx)
-		switch {
-		case len(sh.rela) > 0 || (sh.type == .RELA && len(sh.data) == 0):
-			raw.ent_size = size_of(Rela64)
-			log.debugf("section %d is rela and has ent_size=%d", idx, raw.ent_size)
-			data = slice.reinterpret([]byte, sh.rela)
-
-		case len(sh.symtab) > 0:
-			raw.link = u32le(len(f.sections))
-			raw.ent_size = size_of(RawSymbol)
-
-			resize_log(&scratch, size_of(RawSymbol) * len(sh.symtab))
-			syms := ([^]RawSymbol)(raw_data(scratch))
-
-			local_count: int
-
-			for sym, idx in sh.symtab {
-				raw := &syms[idx]
-
-				local_count += int(sym.bind == .LOCAL)
-
-				raw^ = {
-					name       = u32le(string_tab_get(&stab, sym.name)),
-					type       = sym.type,
-					bind       = sym.bind,
-					visibility = sym.visibility,
-					shndx      = u16le(sym.section_idx),
-					value      = u64le(sym.value),
-					size       = u64le(sym.size),
-				}
+			raw^ = {
+				name       = u32le(string_tab_get(&stab, sh.name)),
+				type       = sh.type,
+				flag       = transmute_bitsets(sh.flags, bit_set[SHFlag;u64le]),
+				addr       = u64le(sh.addr),
+				link       = u32le(sh.link),
+				info       = u32le(sh.info),
+				addr_align = u64le(sh.addr_align),
+				ent_size   = u64le(sh.ent_size),
+				offset     = u64le(len(dst)),
 			}
 
-			raw.info = u32le(local_count)
+			assert(int(len(sh.rela) > 0) + int(len(sh.symtab) > 0) <= 1)
 
-			data = scratch[:]
+			data: []byte
 
-		case: // fallback to raw bytes passed
-				data = sh.data
+			switch {
+			case len(sh.rela) > 0 || (sh.type == .RELA && len(sh.data) == 0):
+				raw.ent_size = size_of(Rela64)
+				data = slice.reinterpret([]byte, sh.rela)
+
+			case len(sh.symtab) > 0:
+				sym_count := len(sh.symtab)
+				first_sym := 0
+				if sh.symtab[0] != {} {
+					sym_count = len(sh.symtab) + 1
+					first_sym = 1
+				}
+
+				raw.link = u32le(len(f.sections))
+				raw.ent_size = size_of(RawSymbol)
+
+				resize_log(&scratch, size_of(RawSymbol) * sym_count)
+				syms := ([^]RawSymbol)(raw_data(scratch))
+
+				local_count: int
+
+				syms[0] = {}
+
+				for sym, idx in sh.symtab {
+					raw := &syms[idx + first_sym]
+
+					local_count += int(sym.bind == .LOCAL)
+
+					raw^ = {
+						name       = u32le(string_tab_get(&stab, sym.name)),
+						type       = sym.type,
+						bind       = sym.bind,
+						visibility = sym.visibility,
+						shndx      = u16le(sym.section_idx),
+						value      = u64le(sym.value),
+						size       = u64le(sym.size),
+					}
+				}
+
+				raw.info = u32le(local_count)
+
+				data = scratch[:]
+
+			case: // fallback to raw bytes passed
+					data = sh.data
+			}
+
+			raw.size = u64le(len(data))
+			resize_log(&dst, len(dst) + len(data))
+			buf := dst[len(dst) - len(data):]
+			copy(buf, data)
 		}
 
-		raw.size = u64le(len(data))
-		resize_log(&dst, len(dst) + len(data))
-		buf := dst[len(dst) - len(data):]
-		copy(buf, data)
-	}
+		strtab_name := string_tab_get(&stab, ".strtab")
+		stab_offset := len(dst)
+		resize_log(&dst, len(dst) + int(stab.size))
+		stab_buf := dst[len(dst) - int(stab.size):]
+		string_tab_write(stab, stab_buf)
 
-	strtab_name := string_tab_get(&stab, ".strtab")
-
-	stab_offset := len(dst)
-	resize_log(&dst, len(dst) + int(stab.size))
-	stab_buf := dst[len(dst) - int(stab.size):]
-
-	string_tab_write(stab, stab_buf)
-
-	sections[len(f.sections)] = {
-		offset     = u64le(stab_offset),
-		flag       = {.STRINGS},
-		name       = u32le(strtab_name),
-		size       = u64le(stab.size),
-		type       = .STRTAB,
-		addr_align = 1,
+		sections[len(f.sections)] = {
+			offset     = u64le(stab_offset),
+			flag       = {.STRINGS},
+			name       = u32le(strtab_name),
+			size       = u64le(stab.size),
+			type       = .STRTAB,
+			addr_align = 1,
+		}
 	}
 
 	return dst[:]

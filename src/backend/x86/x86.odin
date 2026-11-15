@@ -151,7 +151,8 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 			next_sym_idx += 1
 		}
 
-		symtab = make([]elf.Symbol, len(symbols) + 1, arena_alloc)
+		// symbols + NULL + _entrypoint
+		symtab = make([]elf.Symbol, len(symbols) + 2, arena_alloc)
 
 		sh[.SYMTAB] = {
 			name       = ".symtab",
@@ -265,6 +266,15 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 		for label, symbol in symbols {
 			if s.label_buf[label] == x86.LABEL_UNDEFINED { continue }
 			symtab[symbol.idx].value = u64(s.label_buf[label])
+		}
+
+		// fill entrypoint symbol
+		symtab[len(symtab) - 1] = {
+			name        = "_entrypoint",
+			bind        = .GLOBAL,
+			section_idx = uint(Section.TEXT),
+			value       = u64(s.label_buf[s.entry_label]),
+			type        = .FUNC,
 		}
 	}
 

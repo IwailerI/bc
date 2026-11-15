@@ -77,13 +77,11 @@ rela_size_data := [RelaSize]struct {
 	.U32 = {size = 4, lo = i128(min(u32)), hi = i128(max(u32))},
 }
 
-@(private)
 rela_requires_got :: proc(t: RelaType) -> bool {
 	return is_valid_rela_type(t) && .GOT_S in rela_data[t].ops
 }
 
-@(private)
-do_rela :: proc(r: Rela64, dst: [^]byte, s, a, p, got_s: i64) {
+do_rela :: proc(r: Rela64, dst: [^]byte, s, p, got_s: i64) {
 	assert(is_valid_rela_type(r.type))
 
 	add :: proc(#any_int a: i128, #any_int b: i128) -> i128 {
@@ -93,12 +91,13 @@ do_rela :: proc(r: Rela64, dst: [^]byte, s, a, p, got_s: i64) {
 	}
 
 	data := rela_data[r.type]
+	a := r.addend
 
 	res: i128 = 0
 	if .S in data.ops { res = add(res, s) }
 	if .GOT_S in data.ops { res = add(res, got_s) }
 	if .A in data.ops { res = add(res, a) }
-	if .P in data.ops { res = add(res, p) }
+	if .P in data.ops { res = add(res, -p) }
 
 	sdata := rela_size_data[data.size]
 
