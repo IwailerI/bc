@@ -1,6 +1,7 @@
 package print
 
 import "core:fmt"
+import "core:strconv"
 import "core:strings"
 import "src:ir"
 
@@ -112,7 +113,7 @@ emit_unit :: proc(dst: ^[dynamic]Token, tu: ir.TranslationUnit) {
 			push_tokens(dst, Whitespace("\n"))
 		}
 		first = false
-		emit(dst, f)
+		emit_func_internal(dst, f, is_entry = f.id == tu.main_func)
 	}
 }
 
@@ -146,22 +147,50 @@ emit_data :: proc(dst: ^[dynamic]Token, d: ir.DataDef) {
 		Punct("["),
 	)
 
+	found_data := 0
+
 	for elem, i in d.data {
 		if i > 0 {
 			push_tokens(dst, Punct(","), Whitespace(" "))
 		}
 
 		switch elem in elem {
-		case ir.Word: push_tokens(dst, elem)
+		case ir.Word:
+			push_tokens(dst, elem)
+			found_data += 1
 		case ir.Global: push_tokens(dst, elem)
 		case: push_tokens(dst, Keyword("invalid"))
 		}
 	}
 
-	push_tokens(dst, Punct("["), Whitespace("\n"))
+	push_tokens(dst, Punct("]"))
+
+	if found_data == len(d.data) {
+		res: [dynamic]byte = make([dynamic]byte, 0, len(d.data) * 8)
+
+		for elem in d.data {
+			bytes := transmute([8]byte)u64le(elem.(ir.Word))
+			append(&res, ..bytes[:])
+		}
+
+		defer delete(res)
+
+		push_tokens(dst, Whitespace(" "), Punct("("), string(res[:]), Punct(")"))
+
+	}
+
+	push_tokens(dst, Whitespace("\n"))
+}
+
+emit_entrypoint :: proc(dst: ^[dynamic]Token, f: ir.FuncDef) {
+	emit_func_internal(dst, f, is_entry = true)
 }
 
 emit_func :: proc(dst: ^[dynamic]Token, f: ir.FuncDef) {
+	emit_func_internal(dst, f)
+}
+
+emit_func_internal :: proc(dst: ^[dynamic]Token, f: ir.FuncDef, is_entry := false) {
 	push_tokens(dst, Keyword("func"), Whitespace(" "), f.id, Punct("("))
 
 	for arg, i in f.args {
@@ -172,7 +201,13 @@ emit_func :: proc(dst: ^[dynamic]Token, f: ir.FuncDef) {
 		push_tokens(dst, arg)
 	}
 
-	push_tokens(dst, Punct(")"), Punct(":"), Whitespace("\n"))
+	push_tokens(dst, Punct(")"))
+
+	if is_entry {
+		push_tokens(dst, Whitespace(" "), Keyword("entrypoint"))
+	}
+
+	push_tokens(dst, Punct(":"), Whitespace("\n"))
 
 	for l in f.locals {
 		push_tokens(

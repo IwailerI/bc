@@ -1,11 +1,4 @@
 main() {
-    myprintn(1234, 2);
+    extrn donothing;
+    donothing();
 }
-
-myprintn(n, b) {
-    extrn putchar;
-    auto a;
-    if (a=(n/b)) myprintn(a, b);
-    putchar(((n%b) + '0'));
-}
-

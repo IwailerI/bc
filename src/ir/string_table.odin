@@ -25,7 +25,7 @@ string_table_destroy :: proc(st: StringTable) {
 }
 
 string_table_get :: proc(st: ^StringTable, s: string) -> Global {
-	b := make([dynamic]byte, (len(s) + 7 + 1) / 8)
+	b := make([dynamic]byte, round_up(len(s) + 1, 8))
 	copy(b[:], s)
 	b[len(s)] = 0 // zero terminator
 
@@ -35,10 +35,15 @@ string_table_get :: proc(st: ^StringTable, s: string) -> Global {
 		return id
 	}
 
-	id = ir.Global(st.counter^)
 	st.counter^ += 1
+	id = ir.Global(st.counter^)
 
 	st.data[string(b[:])] = id
 
 	return id
+}
+
+@(private = "file")
+round_up :: proc(x, to: int) -> int {
+	return (x + to - 1) / to * to
 }

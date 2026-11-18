@@ -195,9 +195,9 @@ link :: proc(objs: ..elf.File) -> elf.File {
 	got_data: map[SymID]int
 	defer delete(got_data)
 
-	relocate(rodata[:], objs, sec_vaddr, got_addr, &got_data)
-	relocate(data[:], objs, sec_vaddr, got_addr, &got_data)
-	relocate(text[:], objs, sec_vaddr, got_addr, &got_data)
+	relocate(rodata[:], symtab, objs, sec_vaddr, got_addr, &got_data)
+	relocate(data[:], symtab, objs, sec_vaddr, got_addr, &got_data)
+	relocate(text[:], symtab, objs, sec_vaddr, got_addr, &got_data)
 
 	if len(got_data) == 0 {
 		ph = ph[:len(ph) - 1]
@@ -228,26 +228,23 @@ link :: proc(objs: ..elf.File) -> elf.File {
 		panic("linker: no _entrypoint")
 	}
 
-	entry_vaddr := max(u64)
-
-	// scan .text for such section
-	for sec in text {
-		if sec.unit == entrypoint.unit && uint(sec.orig_idx) == entrypoint.section_idx {
-			entry_vaddr = sec.vaddr + entrypoint.value
-			break
-		}
-	}
-
-	entrypoint_vaddr := objs[entrypoint.unit].sections[entrypoint.section_idx]
+	entrypoint_vaddr := sec_vaddr[{section = entrypoint.section_idx, unit = uint(entrypoint.unit)}]
 
 	return {
-		header = elf.Header{os_abi = .SYSTEM_V, type = .EXEC, machine = .AMD_x86_64, version = 1, entry = entry_vaddr},
+		header = elf.Header {
+			os_abi = .SYSTEM_V,
+			type = .EXEC,
+			machine = .AMD_x86_64,
+			version = 1,
+			entry = u64(entrypoint_vaddr),
+		},
 		program_headers = ph,
 	}
 }
 
 relocate :: proc(
 	secs: []Sec,
+	symtab: map[SymID]Symbol,
 	objs: []elf.File,
 	section_vaddr: map[SecID]u64,
 	got_base_vaddr: u64,
@@ -258,15 +255,17 @@ relocate :: proc(
 			continue
 		}
 
-		symtab := objs[sec.unit].sections[sec.rela_symtab].symtab
+		localsymtab := objs[sec.unit].sections[sec.rela_symtab].symtab
 
 		for reloc in sec.relocs {
-			sym := symtab[reloc.sym]
+			sym := localsymtab[reloc.sym]
 
 			id := symid(Symbol{symbol = sym, unit = sec.unit})
 			assert(id.data != nil)
 
-			s := i64(section_vaddr[{unit = uint(sec.unit), section = uint(sec.orig_idx)}]) + i64(sym.value)
+			globalsym := symtab[id]
+
+			s := i64(section_vaddr[{section = globalsym.section_idx, unit = uint(globalsym.unit)}] + globalsym.value)
 
 			got_s: i64
 			if elf.rela_requires_got(reloc.type) {

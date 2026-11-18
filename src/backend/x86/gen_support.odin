@@ -11,20 +11,26 @@ in_range :: proc "contextless" (val: ir.Operand, lo: i64, hi: i64) -> bool {
 }
 
 emit_mov_r64_global :: proc(s: ^CompilerState, dst: x86.GPR64, src: ir.Global) {
-	operand: x86.Operand
-
-	global := s.globals[src]
-	if global.type == .DATA {
-		// FIXME: this is sus
-		operand = x86.op_imm_label(global.label)
-	} else {
-		operand = x86.op_mem(x86.mem_rip_label(global.label), 4)
+	switch global := s.globals[src]; global.type {
+	case .DATA:
+		append(
+				&s.instr_buf,
+				x86.Instruction {
+					mnemonic = .MOV,
+					ops = {x86.op_gpr64(dst), x86.op_imm_label(global.label), {}, {}},
+					operand_count = 2,
+				},
+			)
+	case .FUNC, .EXTERNAL_FUNC:
+		append(
+				&s.instr_buf,
+				x86.Instruction {
+					mnemonic = .LEA,
+					ops = {x86.op_gpr64(dst), x86.op_mem(x86.mem_rip_label(global.label), 4), {}, {}},
+					operand_count = 2,
+				},
+			)
 	}
-	append(
-		&s.instr_buf,
-		x86.Instruction{mnemonic = .LEA, ops = {x86.op_gpr64(dst), operand, {}, {}}, operand_count = 2},
-	)
-
 }
 
 stack_slot_mem :: proc(s: ^FuncCompilerState, ss: StackSlot) -> x86.Mem64 {

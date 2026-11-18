@@ -134,6 +134,16 @@ main :: proc() {
 	defer vmem.arena_destroy(&varena)
 
 	if args.emit == .OBJ {
+		for sec in user_obj.sections {
+			log.debugf(
+				"section %s: size=%d len(data)=%d len(symtab)=%d len(rela)=%d",
+				sec.name,
+				sec.size,
+				len(sec.data),
+				len(sec.symtab),
+				len(sec.rela),
+			)
+		}
 		elf_bytes := elf.format(user_obj)
 		io.write_full(os.to_stream(args.out), elf_bytes)
 		return

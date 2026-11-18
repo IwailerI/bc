@@ -131,3 +131,6 @@ printf :: proc "c" (fmt: [^]u8, #c_vararg args: ..i64) {
 		print_string(s)
 	}
 }
+
+@(export)
+donothing :: proc "c" () {  }

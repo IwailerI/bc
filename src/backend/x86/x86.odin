@@ -111,7 +111,8 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 			symbols[global.label] = Sym {
 				id   = data.id,
 				idx  = next_sym_idx,
-				size = u64(data.size) * 8,
+				size = max(u64(data.size), u64(len(data.data))) * 8,
+				name = fmt.aprintf("$%d", data.id, allocator = arena_alloc),
 			}
 
 			next_sym_idx += 1
@@ -151,8 +152,8 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 			next_sym_idx += 1
 		}
 
-		// symbols + NULL + _entrypoint
-		symtab = make([]elf.Symbol, len(symbols) + 2, arena_alloc)
+		// symbols (includes NULL) + _entrypoint
+		symtab = make([]elf.Symbol, next_sym_idx + 1, arena_alloc)
 
 		sh[.SYMTAB] = {
 			name       = ".symtab",
@@ -163,7 +164,6 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 
 		for _, sym in symbols {
 			global := s.globals[sym.id]
-
 			switch {
 			case sym.id == argv_id: symtab[sym.idx] = {
 						name        = sym.name,
@@ -200,9 +200,12 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 		defer delete(relocs)
 
 		errs: [dynamic]x86.Error
-		code_size, ok := x86.encode(s.instr_buf[:], s.label_buf[:], code, &relocs, &errs)
+		code_size, ok := x86.encode(s.instr_buf[:], s.label_buf[:], code, &relocs, &errs, base_address = 0xfac00000000)
 		if !ok || len(errs) > 0 {
-			fmt.panicf("backend.x86: %d encoder error: %w", len(errs), errs[0])
+			for err in errs {
+				log.errorf("backend.x86: encoder error: %w", err)
+			}
+			fmt.panicf("backend.x86: encoder errors (showing 1 of %d): %w", len(errs), errs[0])
 		}
 		delete(errs)
 
@@ -234,13 +237,12 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 
 		for reloc, idx in relocs {
 			type := relocation_types[reloc.type]
-
 			sym, ok := symbols[reloc.label_id]
 			if !ok {
 				fmt.panicf("Backend.x86: encoder returned relocation to non-external symbol: %w", reloc)
 			}
 
-			if type == .NONE {
+			if type == .NONE || !elf.is_valid_rela_type(type) {
 				fmt.panicf("backend.x86: encoder returned unsupported relocation type: (%w) %w", sym, reloc)
 			}
 
@@ -439,7 +441,9 @@ compile_entrypoint :: proc(s: ^CompilerState) {
 	isa.label_set_at(&s.label_buf, main_startup, &s.instr_buf)
 
 	// call main
-	x86.emit_rel(&s.instr_buf, .CALL, s.globals[s.unit.main_func].label)
+	main_data := s.globals[s.unit.main_func]
+	assert(main_data.type == .FUNC)
+	x86.emit_rel(&s.instr_buf, .CALL, main_data.label)
 
 	// exit with code 0
 	x86.emit_mov(&s.instr_buf, x86.GPR64.RDI, i32(0))

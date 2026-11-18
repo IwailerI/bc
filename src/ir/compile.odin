@@ -35,6 +35,8 @@ new_id :: proc(s: ^State) -> int {
 
 from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
 	s: State
+	s.string_table = string_table_make(&s.counter)
+
 	defer {
 		delete(s.name_map)
 		string_table_destroy(s.string_table)
@@ -45,18 +47,6 @@ from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
 	for def in file {
 		f := def.concrete_def.(^ast.FuncDef) or_continue
 		compile_func(&s, f)
-	}
-
-	for data, id in s.string_table.data {
-		assert(len(data) % size_of(u64le) == 0)
-		sl := slice.reinterpret([]i64le, transmute([]byte)(data))
-
-		res := make([dynamic]DataElem, 0, len(sl))
-		for val in sl {
-			append(&res, DataElem(Word(val)))
-		}
-
-		append(&s.data, DataDef{id = Global(id), data = res[:], size = len(data)})
 	}
 
 	return TranslationUnit {
