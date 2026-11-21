@@ -5,6 +5,7 @@ import "core:flags"
 import "core:fmt"
 import "core:io"
 import "core:log"
+import "core:mem"
 import vmem "core:mem/virtual"
 import "core:os"
 import "src:elf"
@@ -39,7 +40,29 @@ STD_OBJ :: #load(STD_OBJ_PATH)
 
 main :: proc() {
 	context.logger = log.create_console_logger()
+	defer log.destroy_console_logger(context.logger)
+
 	context.assertion_failure_proc = trace.assertion_failure_proc
+
+	when ODIN_DEBUG {
+		ta_main: trace.Tracking_Allocator
+		trace.tracking_allocator_init(&ta_main, context.allocator)
+		defer {
+			trace.tracking_allocator_print_results(&ta_main)
+			trace.tracking_allocator_destroy(&ta_main)
+		}
+		context.allocator = trace.tracking_allocator(&ta_main)
+
+		ta_temp: trace.Tracking_Allocator
+		trace.tracking_allocator_init(&ta_temp, context.temp_allocator)
+		defer {
+			trace.tracking_allocator_print_results(&ta_temp)
+			trace.tracking_allocator_destroy(&ta_temp)
+		}
+		context.temp_allocator = trace.tracking_allocator(&ta_temp)
+
+		defer mem.free_all(context.temp_allocator)
+	}
 
 	if args.inp == nil {
 		args.inp = os.stdin
@@ -57,6 +80,7 @@ main :: proc() {
 	if err != nil {
 		log.panicf("read input: %v", err)
 	}
+	defer delete(source)
 
 	if args.emit == .TOKENS {
 		tokens: [dynamic]tokenizer.Token
@@ -119,6 +143,7 @@ main :: proc() {
 	}
 
 	unit := ir.new_from_ast(defs)
+	defer ir.unit_destroy(unit)
 
 	if args.emit == .IR {
 		cols := irprint.NO_COLORS if args.nocolor else irprint.DEFAULT_COLORS
@@ -134,31 +159,30 @@ main :: proc() {
 	defer vmem.arena_destroy(&varena)
 
 	if args.emit == .OBJ {
-		for sec in user_obj.sections {
-			log.debugf(
-				"section %s: size=%d len(data)=%d len(symtab)=%d len(rela)=%d",
-				sec.name,
-				sec.size,
-				len(sec.data),
-				len(sec.symtab),
-				len(sec.rela),
-			)
-		}
 		elf_bytes := elf.format(user_obj)
 		io.write_full(os.to_stream(args.out), elf_bytes)
+		delete(elf_bytes)
 		return
 	}
 
 	std_obj := elf.parse(STD_OBJ, allocator = vmem.arena_allocator(&varena))
 
-	binary := linker.link(std_obj, user_obj)
+	binary_arena: vmem.Arena
+	if err := vmem.arena_init_growing(&binary_arena); err != nil {
+		log.panicf("init arena for resulting binary: %v", err)
+	}
+	defer vmem.arena_destroy(&binary_arena)
+
+	binary := linker.link(std_obj, user_obj, allocator = vmem.arena_allocator(&binary_arena))
 
 	binary_bytes := elf.format(binary)
 	io.write_full(os.to_stream(args.out), binary_bytes)
+	delete(binary_bytes)
 
 	if f_info, err := os.fstat(args.out, context.allocator); err == nil {
 		mode := f_info.mode
 		mode |= {.Execute_User}
 		os.fchange_mode(args.out, mode)
+		os.file_info_delete(f_info, context.allocator)
 	}
 }

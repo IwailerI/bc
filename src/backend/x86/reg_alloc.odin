@@ -61,8 +61,6 @@ func_reg_alloc :: proc(interference: passes.Interference, locals: []ir.Local, ar
 
 	reg_alloc(interference, locals, &res)
 
-	log.debugf("reg alloc: %#w", res)
-
 	return res
 }
 

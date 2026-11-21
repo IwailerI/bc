@@ -5,12 +5,6 @@ import "core:log"
 import "core:slice"
 import "src:elf"
 
-Entrypoint :: struct {
-	unit:    int,
-	section: int,
-	offset:  u64,
-}
-
 @(private)
 Sec :: struct {
 	unit:        int, // unit where the section comes from
@@ -45,15 +39,25 @@ SymID :: struct {
 	},
 }
 
+@(private)
 PAGE :: 0x1000
 
-link :: proc(objs: ..elf.File) -> elf.File {
+// link links provided elf relocatable objects.
+// Resulting elf file is entirely allocated in the provided allocator.
+link :: proc(objs: ..elf.File, allocator := context.allocator) -> elf.File {
 	data: [dynamic]Sec
 	rodata: [dynamic]Sec
 	text: [dynamic]Sec
 	bss: [dynamic]Sec
+	defer {
+		delete(data)
+		delete(rodata)
+		delete(text)
+		delete(bss)
+	}
 
 	symbols: [dynamic]Symbol
+	defer delete(symbols)
 
 	for obj, unit in objs {
 		assert(obj.type == .REL)
@@ -134,10 +138,8 @@ link :: proc(objs: ..elf.File) -> elf.File {
 				}
 
 			case: fmt.panicf("link: unsuported section type: %v", section.type)
-
 			}
 		}
-
 	}
 
 	START_VADDR :: 0x400000
@@ -145,8 +147,8 @@ link :: proc(objs: ..elf.File) -> elf.File {
 	vaddr: u64 = START_VADDR
 
 	sec_vaddr: map[SecID]u64
-
 	defer delete(sec_vaddr)
+
 	vaddr = align(vaddr, PAGE)
 	for &sec in rodata {
 		vaddr = align(vaddr, sec.section.addr_align)
@@ -181,10 +183,10 @@ link :: proc(objs: ..elf.File) -> elf.File {
 
 	ph := []elf.ProgramHeader {
 		{}, // NULL,
-		alloc_sec(rodata[:], {.R}),
-		alloc_sec(data[:], {.R, .W}),
-		alloc_sec(bss[:], {.R, .W}, has_body = false),
-		alloc_sec(text[:], {.R, .X}),
+		alloc_sec(rodata[:], {.R}, allocator = allocator),
+		alloc_sec(data[:], {.R, .W}, allocator = allocator),
+		alloc_sec(bss[:], {.R, .W}, has_body = false, allocator = allocator),
+		alloc_sec(text[:], {.R, .X}, allocator = allocator),
 		{}, // GOT
 	}
 
@@ -202,7 +204,7 @@ link :: proc(objs: ..elf.File) -> elf.File {
 	if len(got_data) == 0 {
 		ph = ph[:len(ph) - 1]
 	} else {
-		got_table: []u64le = make([]u64le, len(got_data))
+		got_table: []u64le = make([]u64le, len(got_data), allocator)
 
 		for sym_id, idx in got_data {
 			sym := symtab[sym_id]
@@ -220,9 +222,9 @@ link :: proc(objs: ..elf.File) -> elf.File {
 		}
 	}
 
-	ph = slice.clone(ph)
+	ph = slice.clone(ph, allocator)
 
-	// find entrypoint (prob symbol _entry or such)
+	// find entrypoint
 	entrypoint, found_entry := symtab[{unit = -1, data = "_entrypoint"}]
 	if !found_entry {
 		panic("linker: no _entrypoint")
@@ -242,6 +244,7 @@ link :: proc(objs: ..elf.File) -> elf.File {
 	}
 }
 
+@(private)
 relocate :: proc(
 	secs: []Sec,
 	symtab: map[SymID]Symbol,
@@ -288,6 +291,7 @@ relocate :: proc(
 	}
 }
 
+@(private)
 process_symbols :: proc(syms: []Symbol) -> map[SymID]Symbol {
 	res: map[SymID]Symbol
 
@@ -337,6 +341,7 @@ process_symbols :: proc(syms: []Symbol) -> map[SymID]Symbol {
 	return res
 }
 
+@(private)
 symid :: proc(s: Symbol) -> (id: SymID) {
 	id.unit = s.unit if s.bind == .LOCAL else -1
 
@@ -349,6 +354,7 @@ symid :: proc(s: Symbol) -> (id: SymID) {
 	return id
 }
 
+@(private)
 align :: proc(addr: u64, alignment: u64) -> u64 {
 	assert(alignment & (alignment - 1) == 0)
 
@@ -356,6 +362,7 @@ align :: proc(addr: u64, alignment: u64) -> u64 {
 	return addr &~ (alignment - 1) + alignment
 }
 
+@(private)
 sec_size :: proc(s: []Sec) -> u64 {
 	if len(s) == 0 {
 		return 0
@@ -373,7 +380,14 @@ sec_size :: proc(s: []Sec) -> u64 {
 	return res
 }
 
-alloc_sec :: proc(s: []Sec, flags: bit_set[elf.PFlag], align: u64 = PAGE, has_body := true) -> elf.ProgramHeader {
+@(private)
+alloc_sec :: proc(
+	s: []Sec,
+	flags: bit_set[elf.PFlag],
+	align: u64 = PAGE,
+	has_body := true,
+	allocator := context.allocator,
+) -> elf.ProgramHeader {
 	if len(s) == 0 {
 		return {}
 	}
@@ -383,7 +397,7 @@ alloc_sec :: proc(s: []Sec, flags: bit_set[elf.PFlag], align: u64 = PAGE, has_bo
 	total_size := sec_size(s[:])
 	bytes: []byte
 	if has_body {
-		bytes = make([]byte, total_size)
+		bytes = make([]byte, total_size, allocator)
 	}
 
 	for &section in s {

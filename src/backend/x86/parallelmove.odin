@@ -1,11 +1,9 @@
 package x86
 
-import "core:log"
 import "core:rexcode/isa/x86"
 import "src:ir"
 
 emit_parallel_move :: proc(s: ^FuncCompilerState, moves: [x86.GPR64]ir.Operand) {
-	log.debugf("%#w", moves)
 	#force_inline emit_parallel_move_generic(s, moves, proc(s: ^FuncCompilerState, dst: x86.GPR64, src: ir.Operand) {
 		emit_mov_to_gpr(s, src, dst)
 	}, proc(s: ^FuncCompilerState, a, b: x86.GPR64) {

@@ -48,6 +48,11 @@ compile_unit :: proc(unit: ir.TranslationUnit) -> (file: elf.File, underlying: v
 	s := CompilerState {
 		unit = unit,
 	}
+	defer {
+		delete(s.globals)
+		delete(s.instr_buf)
+		delete(s.label_buf)
+	}
 
 	register_globals(&s)
 
@@ -70,6 +75,7 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 
 	Section :: enum {
 		NULL,
+		GNU_STACK,
 		TEXT,
 		RELA_TEXT,
 		DATA,
@@ -85,7 +91,8 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 
 	sh := [Section]elf.Section {
 		.NULL = {},
-		.TEXT ..= .SYMTAB      = EMPTY_SECTION,
+		.GNU_STACK = {name = ".note.GNU-stack", type = .PROGBITS, flags = {}},
+		.TEXT ..= .SYMTAB = EMPTY_SECTION,
 	}
 
 	Sym :: struct {
@@ -233,6 +240,15 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 			.ABS64 = .ABS64,
 		}
 
+		@(static, rodata)
+		addend_adjustment := [x86.Relocation_Type]i64 {
+			.NONE  = 0,
+			.REL8  = 0,
+			.ABS32 = 0,
+			.ABS64 = 0,
+			.REL32 = -4, // CPU expects address after the displacement, rexcode emits one before it. Don't ask.
+		}
+
 		rela: []elf.Rela64 = make([]elf.Rela64, len(relocs), arena_alloc)
 
 		for reloc, idx in relocs {
@@ -250,7 +266,7 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 				offset = u64(reloc.offset),
 				type   = type,
 				sym    = u32(sym.idx),
-				addend = i64(reloc.addend),
+				addend = i64(reloc.addend) + addend_adjustment[reloc.type],
 			}
 		}
 

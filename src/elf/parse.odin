@@ -179,8 +179,6 @@ parse :: proc(b: []byte, allocator := context.allocator) -> File {
 		panic("elf: wrong section header entry size")
 	}
 
-	fmt.printfln("Header: %#w", raw_header)
-
 	section_data := b[raw_header.sh_off:][:raw_header.sh_ent_size * raw_header.sh_num]
 	raw_sections := slice.reinterpret([]RawSectionHeader, section_data)
 
