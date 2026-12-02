@@ -1,9 +1,7 @@
 package runner
 
 import "base:runtime"
-import "core:path/filepath"
 import "core:slice"
-import "core:strconv"
 import "core:strings"
 
 ParseError :: union {
@@ -32,6 +30,7 @@ TestSuiteProblem :: enum {
 
 TestFlag :: enum {
 	WSTOKENS,
+	COMPFAIL,
 }
 
 FileRef :: struct #all_or_none {
@@ -42,10 +41,11 @@ FileRef :: struct #all_or_none {
 Suite :: []Test
 
 Test :: struct #all_or_none {
-	name:  string,
-	cases: []TestCase,
-	judge: FileRef,
-	flags: bit_set[TestFlag],
+	name:   string,
+	cases:  []TestCase,
+	judge:  FileRef,
+	source: FileRef,
+	flags:  bit_set[TestFlag],
 }
 
 TestCase :: struct #all_or_none {
@@ -128,6 +128,7 @@ parser_finish_test :: proc(p: ^TestParser) -> ParseError {
 			name = strings.clone(p.test_data.name, p.alloc) or_return,
 			cases = slice.clone(p.test_cases[:], p.alloc) or_return,
 			judge = clone_file_ref(p.test_data.judge, p.alloc) or_return,
+			source = clone_file_ref(p.test_data.source, p.alloc) or_return,
 			flags = p.test_data.flags,
 		},
 	)
@@ -152,21 +153,39 @@ parser_add_section :: proc(p: ^TestParser, line: int, verb: string, args: []stri
 
 	switch verb {
 	case "TEST":
-		// TEST name [WSTOKENS]
+		// TEST name [flag1 flag2 flag3 ...]
+		// flag = WSTOKENS | COMPFAIL
 		// body = description (discarded)
 		parser_finish_test(p) or_return
 
 		switch {
-		case len(args) == 0 || len(args) > 2: return SE{line = line, problem = .WRONG_ARG_COUNT}
-		case len(args) == 2 && args[1] != "WSTOKENS": return SE{line = line, problem = .BAD_ARG}
+		case len(args) == 0: return SE{line = line, problem = .WRONG_ARG_COUNT}
 		case args[0] == "": return SE{line = line, problem = .BAD_NAME}
+		}
+
+		for arg in args[1:] {
+			switch arg {
+			case "WSTOKENS": p.test_data.flags |= {.WSTOKENS}
+			case "COMPFAIL": p.test_data.flags |= {.COMPFAIL}
+			case: return SE{line = line, problem = .BAD_ARG}
+			}
 		}
 
 		p.test_line = line
 		p.test_data.name = args[0]
-		if len(args) == 2 {
-			p.test_data.flags |= {.WSTOKENS}
+
+		return nil
+
+	case "SOURCE":
+		// SOURCE (fileref)
+		switch {
+		case p.test_line == 0: return SE{line = line, problem = .ORPHAN_DIRECTIVE}
+		case p.case_line != 0: return SE{line = line, problem = .MISPLACED_DIRECTIVE}
+		case p.test_data.source != {}: return SE{line = line, problem = .DUPLICATE_SECTION}
 		}
+
+		ref := parse_file_ref(line, args, body) or_return
+		p.test_data.source = ref
 
 		return nil
 
@@ -334,12 +353,12 @@ parser_destroy :: proc(p: ^TestParser) -> runtime.Allocator_Error {
 	return nil
 }
 
-// parse parses test suite in s.
+// parse_suite parses test suite in s.
 //
 // Final result will be fully allocated in `allocator_result`. Allocations there are not fried nor moved.
 //
 // `allocator_intermediate` is used to allocate intermediate state. All allocations there are fried.
-parse :: proc(
+parse_suite :: proc(
 	s: string,
 	allocator_result := context.allocator,
 	allocator_intermediate := context.allocator,
