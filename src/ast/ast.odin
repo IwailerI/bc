@@ -1,6 +1,6 @@
 package ast
 
-import "../tokenizer"
+import "src:tokenizer"
 
 Node :: struct {
 	span:          tokenizer.Span,

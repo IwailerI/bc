@@ -4,7 +4,7 @@ import "core:fmt"
 import "core:io"
 import "core:strings"
 
-import "../tokenizer"
+import "src:tokenizer"
 
 ParseError :: union {
 	UnexpectedEOFError,

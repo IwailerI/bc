@@ -1,7 +1,7 @@
 package parser
 
-import "../ast"
-import "../tokenizer"
+import "src:ast"
+import "src:tokenizer"
 
 @(private)
 parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {

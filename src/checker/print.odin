@@ -42,14 +42,6 @@ print :: proc(w: io.Writer, err: Error) {
 	case DuplicateCaseValue: fmt.wprintfln(w, "checker: duplicate case %d", err.val.value)
 	case DuplicateName: fmt.wprintfln(w, "checker: duplicate name at (%d:%d) TODO better error)", err.span)
 	case UnknownName: fmt.wprintfln(w, "checker: undefined name %q", err.name)
-	case InitCycle:
-		name: string
-		switch node in err.concrete_def {
-		case ^ast.BadDef: name = "<invalid>"
-		case ^ast.VarDef: name = node.name.name
-		case ^ast.FuncDef: name = node.name.name
-		}
-		fmt.wprintfln(w, "checker: init cycle in %q", name)
 	case LabelUsedAsData: fmt.wprintfln(w, "checker: label %q used as data", err.name)
 	case DataUsedAsLabel: fmt.wprintfln(w, "checker: data %q used as label", err.label.name)
 	}

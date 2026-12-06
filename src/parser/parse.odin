@@ -2,8 +2,8 @@ package parser
 
 import "core:strings"
 
-import "../ast"
-import "../tokenizer"
+import "src:ast"
+import "src:tokenizer"
 
 EOF :: 4 // ASCII EOT
 

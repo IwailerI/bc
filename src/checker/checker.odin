@@ -2,8 +2,8 @@ package checker
 
 import "core:container/topological_sort"
 
-import "../ast"
-import "../parser"
+import "src:ast"
+import "src:parser"
 
 Error :: union {
 	^ast.BadExpr,
@@ -19,7 +19,6 @@ Error :: union {
 	DuplicateCaseValue,
 	DuplicateName,
 	UnknownName,
-	InitCycle,
 	LabelUsedAsData,
 	DataUsedAsLabel,
 }
@@ -41,7 +40,6 @@ ReusedNode :: distinct ^ast.Node
 DuplicateCaseValue :: distinct ^ast.Case
 DuplicateName :: distinct ^ast.Node
 UnknownName :: distinct ^ast.NameExpr
-InitCycle :: distinct ^ast.Def
 LabelUsedAsData :: distinct ^ast.NameExpr
 DataUsedAsLabel :: distinct ^ast.GotoStmt
 
