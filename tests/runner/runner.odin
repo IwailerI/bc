@@ -16,6 +16,7 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:thread"
+import "core:time"
 
 ExecFailure :: struct {
 	stdout: []byte,
@@ -39,6 +40,95 @@ TestData :: struct {
 	tempdir:      string,
 	compiler_bin: string,
 	compiler_sha: [sha2.DIGEST_SIZE_256]byte,
+}
+
+process_run :: proc(
+	desc: os.Process_Desc,
+	stdin: string = "",
+	stdout: ^[dynamic]byte = nil,
+	stderr: ^[dynamic]byte = nil,
+	timeout := time.Second,
+) -> os.Error {
+	@(static) mu: sync.Mutex
+
+	process: os.Process
+	stdout_r, stdout_w, stderr_r, stderr_w, stdin_f: ^os.File
+	defer {
+		// in case of early return
+		_ = os.process_kill(process)
+		os.close(stdout_w)
+		os.close(stderr_w)
+		os.close(stdout_r)
+		os.close(stderr_r)
+		os.close(stdin_f)
+	}
+
+	desc := desc
+
+	if stdout != nil {
+		stdout_r, stdout_w = os.pipe() or_return
+		desc.stdout = stdout_w
+	}
+
+	if stderr != nil {
+		stderr_r, stderr_w = os.pipe() or_return
+		desc.stderr = stderr_w
+	}
+
+	if stdin != "" {
+		stdin_f = os.open(stdin) or_return
+		desc.stdin = stdin_f
+	}
+
+	{sync.guard(&mu)
+
+		defer {
+			os.close(stdout_w)
+			stdout_w = nil
+
+			os.close(stderr_w)
+			stderr_w = nil
+		}
+
+		process = os.process_start(desc) or_return
+	}
+
+	st := os.process_wait(process, timeout) or_return
+	if !st.exited {
+		_ = os.process_kill(process)
+		st, _ = os.process_wait(process, 0)
+	}
+
+	buf: [1 << 10]byte = ---
+
+	if stdout != nil {
+		for {
+			n, err := os.read(stdout_r, buf[:])
+			append(stdout, ..buf[:n])
+			if err == .EOF || err == .Broken_Pipe {
+				break
+			} else if err != nil {
+				return err
+			}
+		}
+	}
+
+	if stderr != nil {
+		for {
+			n, err := os.read(stderr_r, buf[:])
+			append(stderr, ..buf[:n])
+			if err == .EOF || err == .Broken_Pipe {
+				break
+			} else if err != nil {
+				return err
+			}
+		}
+	}
+
+	if !st.success {
+		return ExecFailure
+	}
+
 }
 
 rand_text :: proc(
@@ -584,4 +674,44 @@ run_test_case :: proc(ctx: ^TestCaseExecContext, tc: TestCase) -> (ok: bool) {
 	}
 
 	return true
+}
+
+// run_with_input executes binary, passing in the stdin_file and capturing std out.
+run_with_input :: proc(
+	ctx: ^TestCaseExecContext,
+	binary, stdin_file: string,
+	timeout := time.Second,
+	allocator := context.allocator,
+) -> (
+	stdout: []byte,
+	err: os.Error,
+) {
+
+	inp := os.open(stdin_file) or_return
+	defer os.close(inp)
+
+	stdout_r, stdout_w := os.pipe() or_return
+	defer os.close(stdout_r)
+
+	desc := os.Process_Desc {
+		command = {binary},
+		stdin   = inp,
+		env     = NO_ENV,
+		stdout  = stdout_w,
+	}
+
+	p: os.Process
+	if sync.guard(&ctx.subprocess_mu) {
+		p = os.process_start(desc) or_return
+	}
+	defer _ = os.process_kill(p)
+
+	st: os.Process_State
+	st = os.process_wait(p, timeout) or_return
+	assert(st.exited)
+
+	if !st.success {
+		// return nil, .Env_Var_Not_Found
+	}
+
 }
