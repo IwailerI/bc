@@ -480,7 +480,7 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 		return id
 	case ^ast.StringExpr:
 		id := Local(new_id(s))
-		sid := string_table_get(&s.string_table, transmute(string)data.data)
+		sid := string_table_get(&s.string_table, string(data.data))
 		push(s, Instr1{op = .COPY, dst = id, val = sid})
 		return id
 	case ^ast.CallExpr:

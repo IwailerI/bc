@@ -1,0 +1,16 @@
+----- TEST hello_world -----
+Simple hello world.
+--- SOURCE
+main() {
+    extrn printf;
+    printf("Hello world!*n");
+}
+--- JUDGE
+package judge
+import "core:fmt"
+main :: proc() {
+    fmt.println("Hello world!")
+}
+--- CASE 1 ---
+---
+

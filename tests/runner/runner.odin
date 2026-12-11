@@ -2,8 +2,11 @@ package runner
 
 import "base:intrinsics"
 import "base:runtime"
+import "core:bytes"
 import "core:crypto"
 import "core:crypto/sha2"
+import "core:debug/trace"
+import "core:diff"
 import "core:encoding/hex"
 import "core:flags"
 import "core:fmt"
@@ -17,6 +20,73 @@ import "core:strings"
 import "core:sync"
 import "core:thread"
 import "core:time"
+
+CONFIG: struct {
+	temp_dir: string `usage:"if set, temporary files will be written there and directory will not be deleted"`,
+	threads:  uint `usage:"number of threads to use when running tests"`,
+	compiler: string `usage:"path to compiler binary to test" args:"required"`,
+	overflow: [dynamic]string `usage:"filenames of test suites to run"`,
+}
+
+main :: proc() {
+	when ODIN_DEBUG {
+		context.assertion_failure_proc = trace.assertion_failure_proc
+	}
+
+	ok: bool
+	main_block: {
+		CONFIG.threads = 4
+		flags.parse_or_exit(&CONFIG, os.args)
+
+		console_logger := log.create_console_logger(ident = "tester")
+		context.logger = console_logger
+		defer log.destroy_console_logger(console_logger)
+
+		if len(CONFIG.overflow) == 0 {
+			log.warn("no tests to run")
+			ok = true
+			break main_block
+		}
+
+		should_delete_temp := false
+		if CONFIG.temp_dir == "" {
+			tmpdir, err := os.temp_dir(context.temp_allocator)
+			if err != nil {
+				log.panicf("get temp dir: %v", err)
+			}
+
+			joined: string
+			joined, err = filepath.join(
+				{tmpdir, fmt.tprintf("testrunner.%s", rand_text(allocator = context.temp_allocator))},
+			)
+			if err != nil {
+				log.panicf("join temp dir: %v", err)
+			}
+
+			CONFIG.temp_dir = joined
+			should_delete_temp = true
+		}
+
+		log.infof("using temp dir %q (cleanup on exit = %v)", CONFIG.temp_dir, should_delete_temp)
+		if err := os.mkdir_all(CONFIG.temp_dir); err != nil && err != .Exist {
+			fmt.panicf("create temp dir %q: %v", CONFIG.temp_dir, err)
+		}
+
+		defer if should_delete_temp {
+			os.remove_all(CONFIG.temp_dir)
+		}
+
+		ok = true
+		for fname in CONFIG.overflow {
+			free_all(context.temp_allocator)
+			ok = ok && run_test_suite(fname)
+		}
+
+	}
+	if !ok {
+		os.exit(1)
+	}
+}
 
 ExecFailure :: struct {
 	stdout: []byte,
@@ -42,20 +112,70 @@ TestData :: struct {
 	compiler_sha: [sha2.DIGEST_SIZE_256]byte,
 }
 
+BadExitCode :: distinct int
+
+ProcessRunError :: union #shared_nil {
+	os.Error,
+	ProcessRunErrorCode,
+	Maybe(BadExitCode),
+}
+
+ProcessRunErrorCode :: enum {
+	NONE,
+	PROCESS_CRASHED,
+}
+
+read_to_dynamic_array :: proc(dst: ^[dynamic]byte, f: ^os.File) -> os.Error {
+	MIN_READ_SIZE :: 256
+
+	for {
+		if left := cap(dst^) - len(dst^); left < MIN_READ_SIZE {
+			new_cap := max(cap(dst^) * 2, len(dst^) + MIN_READ_SIZE)
+			reserve(dst, new_cap) or_return
+		}
+
+		old_len := len(dst^)
+		resize(dst, cap(dst^))
+
+		n, err := os.read(f, dst[old_len:])
+		resize(dst, old_len + n)
+
+		if err == .EOF || err == .Broken_Pipe {
+			return nil
+		}
+
+		err or_return
+	}
+}
+
+NO_ENV :: []string{"NOENV=1"}
+
+debug :: proc(v: any, e := #caller_expression(v), l := #caller_location) {
+	log.debugf("%s = %w", e, v, location = l)
+}
+
+// process_run is a thread-safe wrapper for os.process_run or os.process_start.
 process_run :: proc(
-	desc: os.Process_Desc,
+	binary: string,
+	args: []string = nil,
+	env := NO_ENV,
 	stdin: string = "",
 	stdout: ^[dynamic]byte = nil,
 	stderr: ^[dynamic]byte = nil,
+	working_dir := "",
 	timeout := time.Second,
-) -> os.Error {
+) -> ProcessRunError {
+	// Guards thread-unsafe os.process_start call.
 	@(static) mu: sync.Mutex
 
+	log.debugf("running command: %q %q", binary, args)
+
 	process: os.Process
-	stdout_r, stdout_w, stderr_r, stderr_w, stdin_f: ^os.File
+	stdout_r, stdout_w, stderr_r, stderr_w: ^os.File // Pipes
+	stdin_f: ^os.File // File
+
 	defer {
-		// in case of early return
-		_ = os.process_kill(process)
+		if process != {} { _ = os.process_kill(process) }
 		os.close(stdout_w)
 		os.close(stderr_w)
 		os.close(stdout_r)
@@ -63,7 +183,17 @@ process_run :: proc(
 		os.close(stdin_f)
 	}
 
-	desc := desc
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+
+	command := make([]string, len(args) + 1, context.temp_allocator)
+	command[0] = binary
+	copy(command[1:], args)
+
+	desc := os.Process_Desc {
+		env         = env,
+		command     = command,
+		working_dir = working_dir,
+	}
 
 	if stdout != nil {
 		stdout_r, stdout_w = os.pipe() or_return
@@ -94,45 +224,37 @@ process_run :: proc(
 	}
 
 	st := os.process_wait(process, timeout) or_return
+
 	if !st.exited {
 		_ = os.process_kill(process)
 		st, _ = os.process_wait(process, 0)
 	}
-
-	buf: [1 << 10]byte = ---
+	process = {}
 
 	if stdout != nil {
-		for {
-			n, err := os.read(stdout_r, buf[:])
-			append(stdout, ..buf[:n])
-			if err == .EOF || err == .Broken_Pipe {
-				break
-			} else if err != nil {
-				return err
-			}
-		}
+		clear(stdout)
+		read_to_dynamic_array(stdout, stdout_r) or_return
 	}
 
 	if stderr != nil {
-		for {
-			n, err := os.read(stderr_r, buf[:])
-			append(stderr, ..buf[:n])
-			if err == .EOF || err == .Broken_Pipe {
-				break
-			} else if err != nil {
-				return err
-			}
-		}
+		clear(stderr)
+		read_to_dynamic_array(stderr, stderr_r) or_return
 	}
 
 	if !st.success {
-		return ExecFailure
+		return .PROCESS_CRASHED
 	}
 
+	if st.exit_code != 0 {
+		mb: Maybe(T = BadExitCode) = BadExitCode(st.exit_code)
+		return mb
+	}
+
+	return nil
 }
 
 rand_text :: proc(
-	bits := 128,
+	bits := 64,
 	allocator := context.allocator,
 ) -> (
 	string,
@@ -170,103 +292,6 @@ escape_multiline :: proc(sb: ^strings.Builder, d: []byte, prefix := "\t| ", rese
 	}
 }
 
-@(rodata)
-NO_ENV := []string{"NOENV=1"}
-
-// run_test :: proc(testdir, tempdir, compiler_path: string) -> Error {
-//
-// 	arena: vmem.Arena
-// 	vmem.arena_init_growing(&arena) or_return
-// 	defer vmem.arena_destroy(&arena)
-// 	context.temp_allocator = vmem.arena_allocator(&arena)
-//
-// 	sb: strings.Builder
-// 	defer strings.builder_destroy(&sb)
-//
-// 	submission_bin: string
-//
-// 	{ 	// Compile source
-// 		source_path := filepath.join({testdir, "source.b"}, context.temp_allocator) or_return
-// 		submission_bin = filepath.join({tempdir, "sumbission.bin"}, context.temp_allocator) or_return
-//
-// 		log.infof("compiling user code...")
-// 		st, stdout, stderr, err := os.process_exec(
-// 			{
-// 				env = NO_ENV,
-// 				command = {
-// 					compiler_path,
-// 					"-nocolor",
-// 					fmt.tprintf("-inp:%s", source_path),
-// 					fmt.tprintf("-out:%s", submission_bin),
-// 				},
-// 			},
-// 			context.allocator,
-// 		)
-// 		if err != nil {
-// 			log.errorf("user code compilation failed (exit code %d)", st.exit_code)
-// 			return SubmissionCompilationFailed{stdout = stdout, stderr = stderr, err = err, state = st}
-// 		}
-//
-// 		if len(stdout) > 0 {
-// 			escape_multiline(&sb, stdout)
-// 			log.debugf("compiler stdout:\n%s", strings.to_string(sb))
-// 		}
-//
-// 		if len(stderr) > 0 {
-// 			escape_multiline(&sb, stderr)
-// 			log.debugf("compiler stderr:\n%s", strings.to_string(sb))
-// 		}
-//
-// 		delete(stdout)
-// 		delete(stderr)
-//
-// 		log.infof("user code compilation - ok")
-// 	}
-//
-// 	judge_bin: string
-//
-// 	{ 	// Compile judge
-// 		source_path := filepath.join({testdir, "judge.odin"}, context.temp_allocator) or_return
-// 		judge_bin = filepath.join({tempdir, "judge.bin"}, context.temp_allocator) or_return
-//
-// 		log.infof("compiling judge...")
-// 		st, stdout, stderr, err := os.process_exec(
-// 			{
-// 				env = NO_ENV,
-// 				command = {
-// 					"odin",
-// 					"build",
-// 					"-sanitize:address",
-// 					"-file",
-// 					fmt.tprintf("-out:%s", judge_bin),
-// 					source_path,
-// 				},
-// 			},
-// 			context.allocator,
-// 		)
-// 		if err != nil {
-// 			log.errorf("judge compilation failed (exit code %d)", st.exit_code)
-// 			return JudgeCompilationFailed{stdout = stdout, stderr = stderr, err = err, state = st}
-// 		}
-//
-// 		if len(stdout) > 0 {
-// 			escape_multiline(&sb, stdout)
-// 			log.debugf("judge compiler stdout:\n%s", strings.to_string(sb))
-// 		}
-//
-// 		if len(stderr) > 0 {
-// 			escape_multiline(&sb, stderr)
-// 			log.debugf("judge compiler stderr:\n%s", strings.to_string(sb))
-// 		}
-//
-// 		delete(stdout)
-// 		delete(stderr)
-//
-// 		log.infof("judge compilation - ok")
-//
-// 	}
-// }
-
 file_sha256 :: proc(fname: string) -> (res: [sha2.DIGEST_SIZE_256]byte, err: os.Error) {
 	SIZE :: 4 << 10
 
@@ -302,28 +327,6 @@ sha256 :: proc(b: []byte) -> (res: [sha2.DIGEST_SIZE_256]byte) {
 	sha2.update(&ctx, b)
 	sha2.final(&ctx, res[:])
 	return res
-}
-
-CONFIG: struct {
-	temp_dir:   string,
-	keep_cache: bool,
-	keep_logs:  bool,
-	threads:    uint,
-}
-
-main :: proc() {
-	flags.parse_or_exit(&CONFIG, os.args)
-
-	console_logger := log.create_console_logger(ident = "tester")
-
-	if CONFIG.cache == "" {
-		tmpdir, err := os.temp_dir(context.temp_allocator)
-		if err != nil {
-			log.panicf("get temp dir: %v", err)
-		}
-
-	}
-
 }
 
 TestLoggerData :: struct {
@@ -387,14 +390,14 @@ AtomicArray :: struct {
 }
 
 atomic_write :: proc(a: ^AtomicArray, s: string) {
-	idx := sync.atomic_add_explicit(&a.size, 1, .Relaxed) - 1
+	idx := sync.atomic_add_explicit(&a.size, 1, .Relaxed)
 	a.data[idx] = s
 }
 
 TestSuiteRunner :: struct {
 	name:         string,
 	path:         string,
-	compiler_bin: string, // TODO fill
+	compiler_bin: string,
 	// global_arena lives for the duration of the test suite and is freed after.
 	global_arena: mem.Allocator,
 	suite:        Suite,
@@ -403,7 +406,16 @@ TestSuiteRunner :: struct {
 }
 
 run_test_suite :: proc(path: string) -> (ok: bool) {
-	name := filepath.base(path)
+	cut_last_suffix :: proc(s: string, b: byte) -> string {
+		idx := strings.index_byte(s, b)
+		if idx == -1 {
+			return s
+		}
+		return s[:idx]
+
+	}
+
+	name := cut_last_suffix(filepath.base(path), '.')
 
 	global_arena: vmem.Arena
 	if err := vmem.arena_init_growing(&global_arena); err != nil {
@@ -418,6 +430,7 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 		name         = name,
 		path         = path,
 		global_arena = mem.mutex_allocator(&global_guarded_arena),
+		compiler_bin = CONFIG.compiler,
 	}
 
 	logger: log.Logger
@@ -430,6 +443,12 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 		return
 	}
 
+	{
+		orig := test_bytes
+		test_bytes = bytes.clone(orig, r.global_arena)
+		delete(orig)
+	}
+
 	parsed_suite_buf := make([]byte, len(test_bytes))
 	defer delete(parsed_suite_buf)
 
@@ -438,6 +457,12 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 		log.errorf("failed to parse test suite: %v", parse_err)
 		return
 	}
+
+	if len(suite) == 0 {
+		log.errorf("empty test suite")
+		return
+	}
+	r.suite = suite
 
 	total := 0
 	for test in suite {
@@ -448,6 +473,8 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 
 	thread.pool_init(&r.pool, runtime.heap_allocator(), int(CONFIG.threads))
 	defer thread.pool_destroy(&r.pool)
+
+	thread.pool_start(&r.pool)
 
 	for _, idx in suite {
 		thread.pool_add_task(&r.pool, runtime.heap_allocator(), proc(t: thread.Task) {
@@ -488,9 +515,9 @@ fileref_file :: proc(
 	}
 
 	hash := sha256(transmute([]byte)(ref.data))
-	hex_buf: [len(hash) * 2 + MAX_SUFFIX]byte
+	hex_buf: [16 + MAX_SUFFIX]byte
 	sb := strings.builder_from_bytes(hex_buf[:])
-	hex.encode_into_writer(strings.to_stream(&sb), hash[:])
+	hex.encode_into_writer(strings.to_stream(&sb), hash[:8]) // 8 bytes is plenty of entropy
 	strings.write_string(&sb, suffix)
 
 	filename := filepath.join({CONFIG.temp_dir, strings.to_string(sb)}, allocator = allocator) or_return
@@ -500,8 +527,25 @@ fileref_file :: proc(
 	return filename, nil
 }
 
+fileref_data :: proc(r: ^TestSuiteRunner, ref: FileRef, allocator: mem.Allocator) -> (res: []byte, err: os.Error) {
+	if ref.inline {
+		return slice.clone(transmute([]byte)ref.data, allocator)
+	}
+
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+
+	path := filepath.join({r.path, ref.data}, context.temp_allocator) or_return
+
+	data := os.read_entire_file(path, runtime.heap_allocator()) or_return
+	defer delete(data, runtime.heap_allocator())
+
+	return slice.clone(data, allocator)
+}
+
 run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 	context.logger = make_test_logger(test.name, alloc = r.global_arena)
+
+	log.infof("running test; cases=%d flags=%v", len(test.cases), test.flags)
 
 	defer free_all(context.temp_allocator)
 
@@ -510,8 +554,24 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 		return
 	}
 
-	judge_path: string
+	if .COMPFAIL in test.flags {
+		if test.judge != {} {
+			log.error("judge and COMPFAIL flag are mutually exclusive")
+			return
+		}
 
+		if len(test.cases) > 0 {
+			log.error("COMPFAIL test cannot have test cases")
+			return
+		}
+
+		if .WSTOKENS in test.flags {
+			log.error("COMPFAIL and WSTOKENS flgs are mutually exclusive")
+			return
+		}
+	}
+
+	judge_path: string
 	if test.judge != {} {
 		judge_name := fmt.tprintf("judge.%s.bin", rand_text(allocator = context.temp_allocator))
 		p, allocerr := filepath.join({CONFIG.temp_dir, judge_name}, allocator = r.global_arena)
@@ -525,35 +585,28 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 			return
 		}
 
-		state, stdout, stderr, compile_err := os.process_exec(
-			{
-				env     = NO_ENV,
+		output: [dynamic]byte
+		defer delete(output)
 
-				// Hopefully odin is in path.
-				command = {"odin", "build", "-file", fmt.tprintf("-out:%s", judge_path), src},
-			},
-			context.allocator,
+		// Hopefully odin is in path.
+		comp_err := process_run(
+			"odin",
+			{"build", "-file", fmt.tprintf("-out:%s", judge_path), src},
+			stdout = &output,
+			stderr = &output,
+			timeout = 10 * time.Second,
 		)
 
-		log.debugf("Judge compilation stats: %+v", state)
-
-		sb: strings.Builder
-		defer strings.builder_destroy(&sb)
-
-		if len(stdout) > 0 {
-			escape_multiline(&sb, stdout)
-			log.info("Judge compilation stdout:\n%s", strings.to_string(sb))
+		if len(output) > 0 {
+			sb: strings.Builder
+			defer strings.builder_destroy(&sb)
+			escape_multiline(&sb, output[:])
+			log.infof("Judge compilation output:\n%s", strings.to_string(sb))
 		}
-		delete(stdout)
 
-		if len(stderr) > 0 {
-			escape_multiline(&sb, stderr)
-			log.info("Judge compilation stderr:\n%s", strings.to_string(sb))
-		}
-		delete(stderr)
-
-		if compile_err != nil {
-			log.errorf("judge compilation failed: %v, exit code %v", compile_err, state.exit_code)
+		if comp_err != nil {
+			log.errorf("Judge compilation error: %v", err)
+			return
 		}
 	}
 
@@ -572,39 +625,33 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 			return
 		}
 
-		state, stdout, stderr, compile_err := os.process_exec(
-			{
-				env = NO_ENV,
-				command = {r.compiler_bin, fmt.tprintf("-inp:%s", src), fmt.tprintf("-out:%s", user_bin_path)},
-			},
-			context.allocator,
-		)
+		output: [dynamic]byte
+		defer delete(output)
 
-		log.debugf("Compilation stats: %+v", state)
+		comp_err := process_run(r.compiler_bin, {fmt.tprintf("-inp:%s", src), fmt.tprintf("-out:%s", user_bin_path)})
 
-		sb: strings.Builder
-		defer strings.builder_destroy(&sb)
-
-		if len(stdout) > 0 {
-			escape_multiline(&sb, stdout)
-			log.info("Judge compilation stdout:\n%s", strings.to_string(sb))
+		if len(output) > 0 {
+			sb: strings.Builder
+			defer strings.builder_destroy(&sb)
+			escape_multiline(&sb, output[:])
+			log.info("Compilation stdout:\n%s", strings.to_string(sb))
 		}
-		delete(stdout)
 
-		if len(stderr) > 0 {
-			escape_multiline(&sb, stderr)
-			log.info("Judge compilation stderr:\n%s", strings.to_string(sb))
+		_, is_bad_status := comp_err.(Maybe(BadExitCode))
+		if comp_err != nil && !(.COMPFAIL in test.flags && is_bad_status) {
+			log.errorf("compilation failed: %v", comp_err)
+			return
 		}
-		delete(stderr)
 
-		if compile_err != nil {
-			log.errorf("compilation failed: %v, exit code %v", compile_err, state.exit_code)
+		if .COMPFAIL in test.flags {
+			if !is_bad_status {
+				log.errorf("expected compilation to gracefuly fail, instead err = %v", err)
+			}
 			return
 		}
 	}
 
 	for tc, idx in test.cases {
-
 		ctx := new_clone(
 			TestCaseExecContext{runner = r, test = test, judge_path = judge_path, bin_path = user_bin_path},
 			allocator = r.global_arena,
@@ -613,6 +660,8 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 		thread.pool_add_task(&r.pool, runtime.heap_allocator(), proc(t: thread.Task) {
 				ctx := (^TestCaseExecContext)(t.data)
 				testcase := ctx.test.cases[t.user_index]
+				context.logger = make_test_logger(ctx.test.name, alloc = ctx.global_arena)
+
 				if ok := run_test_case(ctx, testcase); !ok {
 					joined := strings.concatenate(
 						{ctx.runner.name, "/", ctx.test.name, "/", testcase.name},
@@ -633,85 +682,170 @@ TestCaseExecContext :: struct {
 	bin_path:     string,
 }
 
-run_test_case :: proc(ctx: ^TestCaseExecContext, tc: TestCase) -> (ok: bool) {
+fileref_id :: proc(r: FileRef) -> string {
+	if r.inline {
+		return fmt.tprintf("inline, %d bytes", len(r.data))
+	} else {
+		return fmt.tprintf("file, %s", r.data)
+	}
+}
+
+// ws_tokens_normalize normalized whitespace separated tokens into a stream of single space separated tokens.
+// It does not allocate. b is modified in-place.
+ws_tokens_normalize :: proc(b: ^[]byte) {
+	s := string(b^)
+	n := 0
+
+	for word in strings.fields_iterator(&s) {
+		if n > 0 {
+			b[n] = ' '; n += 1
+		}
+		n += copy(b[n:], word)
+	}
+
+	b^ = b[:n]
+}
+
+_destroy_diff :: proc(s: string, ok: bool) {
+	if ok {
+		delete(s)
+	}
+}
+
+@(deferred_out = _destroy_diff)
+render_diff :: proc(got, want: []byte) -> (res: string, ok: bool) #optional_ok {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+
+	d, err := diff.diff_text(string(got), string(want), context.allocator, context.temp_allocator)
+	if err != nil {
+		return "<allocation failed>", false
+	}
+	defer diff.text_diff_destroy(d, context.allocator)
+
+	n := diff.emphasis_scratch_size(d, .Words)
+	scratch := make([]byte, n, context.temp_allocator)
+
+	res, err = diff.unified(
+		d,
+		context.allocator,
+		a_name = "got",
+		b_name = "want",
+		style = diff.STYLE_ANSI,
+		emphasis = .Words,
+		scratch = scratch,
+	)
+	if err != nil {
+		return "<allocation failed>", false
+	}
+
+	return res, true
+}
+
+run_test_case :: proc(ctx: ^TestCaseExecContext, tc: TestCase) -> (test_success: bool) {
 	defer free_all(context.temp_allocator)
+	context.logger = make_test_logger(tc.name, alloc = ctx.global_arena)
 
-	desc := os.Process_Desc {
-		env     = NO_ENV,
-		command = make([]string, len(tc.args) + 1, context.temp_allocator),
-		stdin   = nil, // may be set later
-		// TODO capture output
+	log.infof("running test case; judge=%v stdin=%v stdout=%v", ctx.judge_path != "", tc.stdin != {}, tc.stdout != {})
+
+	sb: strings.Builder
+	defer strings.builder_destroy(&sb)
+
+	stderr_buf: [dynamic]byte
+	defer delete(stderr_buf)
+
+	report_stderr :: proc(what: string, buf: []byte, sb: ^strings.Builder, loc := #caller_location) {
+		if len(buf) == 0 {
+			return
+		}
+
+		escape_multiline(sb, buf)
+		log.infof("%s stderr:\n%s", strings.to_string(sb^), what, location = loc)
 	}
 
-	defer if desc.stdin != nil {
-		os.close(desc.stdin)
-	}
+	want_stdout: []byte
+	want_stdout_set: bool
 
-	desc.command[0] = ctx.bin_path
-	copy(desc.command[1:], tc.args)
+	stdin_path: string
 
 	if tc.stdin != {} {
-		name, ref_err := fileref_file(ctx, tc.stdin, context.temp_allocator, suffix = ".stdin")
-
-		if ref_err != nil {
-			log.errorf("get stdin data: %v", ref_err)
+		err: os.Error
+		stdin_path, err = fileref_file(ctx, tc.stdin, context.temp_allocator, ".stdin")
+		if err != nil {
+			log.errorf("prepere stdin filepath: %v", err)
 			return
 		}
-
-		f, open_err := os.open(name)
-		if open_err != nil {
-			log.errorf("open input file: %v", open_err)
-			return
-		}
-
-		desc.stdin = f
 	}
 
-	p, start_err := os.process_start(desc)
-	if start_err != nil {
-		log.errorf("failed to start binary: %v", start_err)
+	if tc.stdout != {} {
+		log.infof("stdout: %s", fileref_id(tc.stdout))
+		err: os.Error
+		want_stdout, err = fileref_data(ctx, tc.stdout, context.temp_allocator)
+		if err != nil {
+			log.errorf("read stdout data: %v", err)
+			return
+		}
+
+		if .WSTOKENS in ctx.test.flags {
+			ws_tokens_normalize(&want_stdout)
+		}
+		want_stdout_set = true
+	}
+
+	run_judge: if ctx.judge_path != "" {
+		stdout: [dynamic]byte
+		defer delete(stdout)
+
+		err := process_run(ctx.judge_path, args = tc.args, stdin = stdin_path, stdout = &stdout, stderr = &stderr_buf)
+		report_stderr("judge", stderr_buf[:], &sb)
+
+		if err != nil {
+			log.errorf("run judge: %v", err)
+			return
+		}
+
+		temp_buf := stdout[:]
+
+		if .WSTOKENS in ctx.test.flags {
+			ws_tokens_normalize(&temp_buf)
+		}
+
+		if want_stdout_set {
+			eq := bytes.equal(want_stdout, temp_buf)
+			if !eq {
+				log.errorf("judge output does not match stdout:\n%s", render_diff(temp_buf, want_stdout))
+				return
+			}
+
+			break run_judge
+		}
+
+		want_stdout = slice.clone(temp_buf, context.temp_allocator)
+		want_stdout_set = true
+	}
+
+	stdout_buf: [dynamic]byte
+	defer delete(stdout_buf)
+
+	err := process_run(ctx.bin_path, args = tc.args, stdin = stdin_path, stdout = &stdout_buf, stderr = &stderr_buf)
+	report_stderr("binary", stderr_buf[:], &sb)
+
+	if err != nil {
+		log.errorf("run binary: %v", err)
 		return
 	}
 
+	if want_stdout_set {
+		stdout := stdout_buf[:]
+		if .WSTOKENS in ctx.test.flags {
+			ws_tokens_normalize(&stdout)
+		}
+
+		if !bytes.equal(stdout, want_stdout) {
+			log.errorf("binary output does not match expected output:\n%s", render_diff(stdout, want_stdout))
+			return
+		}
+	}
+
+	log.info("ok")
 	return true
-}
-
-// run_with_input executes binary, passing in the stdin_file and capturing std out.
-run_with_input :: proc(
-	ctx: ^TestCaseExecContext,
-	binary, stdin_file: string,
-	timeout := time.Second,
-	allocator := context.allocator,
-) -> (
-	stdout: []byte,
-	err: os.Error,
-) {
-
-	inp := os.open(stdin_file) or_return
-	defer os.close(inp)
-
-	stdout_r, stdout_w := os.pipe() or_return
-	defer os.close(stdout_r)
-
-	desc := os.Process_Desc {
-		command = {binary},
-		stdin   = inp,
-		env     = NO_ENV,
-		stdout  = stdout_w,
-	}
-
-	p: os.Process
-	if sync.guard(&ctx.subprocess_mu) {
-		p = os.process_start(desc) or_return
-	}
-	defer _ = os.process_kill(p)
-
-	st: os.Process_State
-	st = os.process_wait(p, timeout) or_return
-	assert(st.exited)
-
-	if !st.success {
-		// return nil, .Env_Var_Not_Found
-	}
-
 }

@@ -1,3 +1,4 @@
+// TODO: make binary / judge binary be named with test name instead of random blob
 package runner
 
 import "base:runtime"
@@ -148,6 +149,16 @@ parse_file_ref :: proc(line: int, args: []string, body: string) -> (ref: FileRef
 	}
 }
 
+is_valid_name :: proc(s: string) -> bool {
+	for r in s {
+		ok := ('0' <= r && r <= '9') || ('a' <= r && r <= 'z') || ('A' <= r && r <= 'Z') || r == '_' || r == '-'
+		if !ok {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
 parser_add_section :: proc(p: ^TestParser, line: int, verb: string, args: []string, body: string) -> ParseError {
 	SE :: ParserSemanticError
 
@@ -160,7 +171,7 @@ parser_add_section :: proc(p: ^TestParser, line: int, verb: string, args: []stri
 
 		switch {
 		case len(args) == 0: return SE{line = line, problem = .WRONG_ARG_COUNT}
-		case args[0] == "": return SE{line = line, problem = .BAD_NAME}
+		case !is_valid_name(args[0]): return SE{line = line, problem = .BAD_NAME}
 		}
 
 		for arg in args[1:] {
@@ -210,7 +221,7 @@ parser_add_section :: proc(p: ^TestParser, line: int, verb: string, args: []stri
 		switch {
 		case p.test_line == 0: return SE{line = line, problem = .ORPHAN_DIRECTIVE}
 		case len(args) != 1: return SE{line = line, problem = .WRONG_ARG_COUNT}
-		case args[0] == "": return SE{line = line, problem = .BAD_NAME}
+		case !is_valid_name(args[0]): return SE{line = line, problem = .BAD_NAME}
 		}
 
 		p.case_data.name = args[0]
@@ -263,8 +274,18 @@ parser_add_section :: proc(p: ^TestParser, line: int, verb: string, args: []stri
 	}
 }
 
+ptr_to_idx :: proc(s: $S/[]$T, elem: ^T) -> int {
+	start := int(transmute(uintptr)raw_data(s))
+	p := int(transmute(uintptr)elem)
+	idx := (p - start) / size_of(T)
+
+	_ = s[idx] // bounds check
+
+	return idx
+}
+
 parser_parse_string :: proc(p: ^TestParser, s: string) -> ParseError {
-	DIRECTIVE_CHAR :: "="
+	DIRECTIVE_CHAR :: "-"
 	DIRECTIVE_PREFIX :: DIRECTIVE_CHAR + DIRECTIVE_CHAR + DIRECTIVE_CHAR
 
 	last_section_end: int
@@ -281,7 +302,7 @@ parser_parse_string :: proc(p: ^TestParser, s: string) -> ParseError {
 	line_idx := 0
 	for line in strings.split_lines_after_iterator(&iter) {
 		line_idx += 1
-		start_off := int(transmute(uintptr)raw_data(src) - transmute(uintptr)raw_data(line))
+		start_off := ptr_to_idx(transmute([]byte)src, raw_data(line))
 		end_off := start_off + len(line)
 
 		if !strings.has_prefix(line, DIRECTIVE_PREFIX) {
@@ -355,9 +376,9 @@ parser_destroy :: proc(p: ^TestParser) -> runtime.Allocator_Error {
 
 // parse_suite parses test suite in s.
 //
-// Final result will be fully allocated in `allocator_result`. Allocations there are not fried nor moved.
+// Final result will be fully allocated in `allocator_result`. Allocations there are not freed nor moved.
 //
-// `allocator_intermediate` is used to allocate intermediate state. All allocations there are fried.
+// `allocator_intermediate` is used to allocate intermediate state. All allocations there are freed.
 parse_suite :: proc(
 	s: string,
 	allocator_result := context.allocator,
@@ -373,6 +394,7 @@ parse_suite :: proc(
 	defer parser_destroy(&p)
 
 	parser_parse_string(&p, s) or_return
+	parser_finish_test(&p) or_return
 
 	res = slice.clone(p.tests[:], allocator_result) or_return
 

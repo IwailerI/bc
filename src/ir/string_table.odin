@@ -24,10 +24,15 @@ string_table_destroy :: proc(st: StringTable) {
 	delete(st.data)
 }
 
+@(private = "file")
+EOF :: 4
+
 string_table_get :: proc(st: ^StringTable, s: string) -> Global {
-	b := make([dynamic]byte, round_up(len(s) + 1, 8))
+	b := make([dynamic]byte, round_up(len(s) + 2, 8))
 	copy(b[:], s)
-	b[len(s)] = 0 // zero terminator
+	// both, add a zero termination and EOF termination, just in case.
+	b[len(s)] = EOF
+	b[len(s) + 1] = 0
 
 	id, ok := st.data[string(b[:])]
 	if ok {
