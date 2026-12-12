@@ -25,6 +25,7 @@ CONFIG: struct {
 	temp_dir: string `usage:"if set, temporary files will be written there and directory will not be deleted"`,
 	threads:  uint `usage:"number of threads to use when running tests"`,
 	compiler: string `usage:"path to compiler binary to test" args:"required"`,
+	testlib:  string `usage:"path to the testlib collection for the judge, flag is not passed if this path is empty"`,
 	overflow: [dynamic]string `usage:"filenames of test suites to run"`,
 }
 
@@ -38,7 +39,7 @@ main :: proc() {
 		CONFIG.threads = 4
 		flags.parse_or_exit(&CONFIG, os.args)
 
-		console_logger := log.create_console_logger(ident = "tester")
+		console_logger := log.create_console_logger(.Debug when ODIN_DEBUG else .Info)
 		context.logger = console_logger
 		defer log.destroy_console_logger(console_logger)
 
@@ -112,17 +113,15 @@ TestData :: struct {
 	compiler_sha: [sha2.DIGEST_SIZE_256]byte,
 }
 
-BadExitCode :: distinct int
-
 ProcessRunError :: union #shared_nil {
 	os.Error,
 	ProcessRunErrorCode,
-	Maybe(BadExitCode),
 }
 
 ProcessRunErrorCode :: enum {
 	NONE,
-	PROCESS_CRASHED,
+	CRASHED,
+	BAD_EXIT_CODE,
 }
 
 read_to_dynamic_array :: proc(dst: ^[dynamic]byte, f: ^os.File) -> os.Error {
@@ -241,13 +240,16 @@ process_run :: proc(
 		read_to_dynamic_array(stderr, stderr_r) or_return
 	}
 
-	if !st.success {
-		return .PROCESS_CRASHED
+	if st.exit_code != 0 {
+		if stderr != nil {
+			s := transmute([]byte)fmt.tprintf("\n==============================\nexit code: %d\n", st.exit_code)
+			append(stderr, ..s)
+		}
+		return .BAD_EXIT_CODE
 	}
 
-	if st.exit_code != 0 {
-		mb: Maybe(T = BadExitCode) = BadExitCode(st.exit_code)
-		return mb
+	if !st.success {
+		return .CRASHED
 	}
 
 	return nil
@@ -394,15 +396,56 @@ atomic_write :: proc(a: ^AtomicArray, s: string) {
 	a.data[idx] = s
 }
 
+TaskCounter :: struct {
+	cond: sync.Cond,
+	mu:   sync.Mutex,
+	num:  int,
+}
+
+task_counter_task_started :: proc(tc: ^TaskCounter, loc := #caller_location) {
+	sync.guard(&tc.mu)
+	assert(tc.num >= 0, "cannot start task in closed task coutner", loc = loc)
+	tc.num += 1
+}
+
+task_counter_task_finished :: proc(tc: ^TaskCounter, loc := #caller_location) {
+	should_signal: bool
+
+	{sync.guard(&tc.mu)
+
+		assert(tc.num >= 0, "cannot finish task in closed task counter", loc = loc)
+		assert(tc.num != 0, "cannot finish unstarted task", loc = loc)
+
+		tc.num -= 1
+		should_signal = tc.num == 0
+	}
+
+	if should_signal {
+		sync.cond_broadcast(&tc.cond)
+	}
+}
+
+task_counter_wait_all_tasks :: proc(tc: ^TaskCounter) {
+	sync.guard(&tc.mu)
+
+	for tc.num > 0 {
+		sync.wait(&tc.cond, &tc.mu)
+	}
+
+	tc.num = -1
+}
+
 TestSuiteRunner :: struct {
-	name:         string,
-	path:         string,
-	compiler_bin: string,
+	name:              string,
+	path:              string,
+	compiler_bin:      string,
 	// global_arena lives for the duration of the test suite and is freed after.
-	global_arena: mem.Allocator,
-	suite:        Suite,
-	pool:         thread.Pool,
-	failures:     AtomicArray,
+	global_arena:      mem.Allocator,
+	suite:             Suite,
+	pool:              thread.Pool,
+	logger:            log.Logger,
+	failures:          AtomicArray,
+	outstanding_tasks: TaskCounter,
 }
 
 run_test_suite :: proc(path: string) -> (ok: bool) {
@@ -426,16 +469,21 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 	global_guarded_arena: mem.Mutex_Allocator
 	mem.mutex_allocator_init(&global_guarded_arena, vmem.arena_allocator(&global_arena))
 
-	r := TestSuiteRunner {
-		name         = name,
-		path         = path,
-		global_arena = mem.mutex_allocator(&global_guarded_arena),
-		compiler_bin = CONFIG.compiler,
-	}
+	global_arena_alloc := mem.mutex_allocator(&global_guarded_arena)
+	context.logger = make_test_logger(name, alloc = global_arena_alloc)
+
+	r := new_clone(
+		TestSuiteRunner {
+			name = name,
+			path = path,
+			global_arena = global_arena_alloc,
+			compiler_bin = CONFIG.compiler,
+			logger = context.logger,
+		},
+		global_arena_alloc,
+	)
 
 	logger: log.Logger
-
-	context.logger = make_test_logger(name, alloc = r.global_arena)
 
 	test_bytes, read_err := os.read_entire_file(path, context.allocator)
 	if read_err != nil {
@@ -477,8 +525,11 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 	thread.pool_start(&r.pool)
 
 	for _, idx in suite {
+		task_counter_task_started(&r.outstanding_tasks)
 		thread.pool_add_task(&r.pool, runtime.heap_allocator(), proc(t: thread.Task) {
 				r := (^TestSuiteRunner)(t.data)
+				defer task_counter_task_finished(&r.outstanding_tasks)
+
 				test := r.suite[t.user_index]
 
 				if setup_ok := run_test(r, r.suite[t.user_index]); !setup_ok {
@@ -486,13 +537,27 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 					atomic_write(&r.failures, joined)
 				}
 
-			}, &r, idx)
+			}, r, idx)
 	}
+
+	task_counter_wait_all_tasks(&r.outstanding_tasks)
 
 	thread.pool_finish(&r.pool)
 
 	failures := r.failures.data[:r.failures.size]
 	slice.sort(failures)
+
+	if len(failures) > 0 {
+		sb: strings.Builder
+		defer strings.builder_destroy(&sb)
+
+		fmt.sbprintfln(&sb, "Failed tests (%d):", len(failures))
+		for failure in failures {
+			fmt.sbprintfln(&sb, " - %s", failure)
+		}
+
+		log.error(strings.to_string(sb))
+	}
 
 	return len(failures) == 0
 }
@@ -543,7 +608,7 @@ fileref_data :: proc(r: ^TestSuiteRunner, ref: FileRef, allocator: mem.Allocator
 }
 
 run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
-	context.logger = make_test_logger(test.name, alloc = r.global_arena)
+	context.logger = make_test_logger(test.name, underlying = r.logger, alloc = r.global_arena)
 
 	log.infof("running test; cases=%d flags=%v", len(test.cases), test.flags)
 
@@ -588,14 +653,22 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 		output: [dynamic]byte
 		defer delete(output)
 
+		args: []string
+
+		if CONFIG.testlib == "" {
+			args = {"build", "-file", fmt.tprintf("-out:%s", judge_path), src}
+		} else {
+			args = {
+				"build",
+				"-file",
+				fmt.tprintf("-out:%s", judge_path),
+				fmt.tprintf("-collection:testlib=%s", CONFIG.testlib),
+				src,
+			}
+		}
+
 		// Hopefully odin is in path.
-		comp_err := process_run(
-			"odin",
-			{"build", "-file", fmt.tprintf("-out:%s", judge_path), src},
-			stdout = &output,
-			stderr = &output,
-			timeout = 10 * time.Second,
-		)
+		comp_err := process_run("odin", args, stdout = &output, stderr = &output, timeout = 10 * time.Second)
 
 		if len(output) > 0 {
 			sb: strings.Builder
@@ -605,7 +678,7 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 		}
 
 		if comp_err != nil {
-			log.errorf("Judge compilation error: %v", err)
+			log.errorf("Judge compilation error: %v", comp_err)
 			return
 		}
 	}
@@ -628,40 +701,51 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 		output: [dynamic]byte
 		defer delete(output)
 
-		comp_err := process_run(r.compiler_bin, {fmt.tprintf("-inp:%s", src), fmt.tprintf("-out:%s", user_bin_path)})
+		comp_err := process_run(
+			r.compiler_bin,
+			{fmt.tprintf("-inp:%s", src), fmt.tprintf("-out:%s", user_bin_path)},
+			stdout = &output,
+			stderr = &output,
+		)
 
 		if len(output) > 0 {
 			sb: strings.Builder
 			defer strings.builder_destroy(&sb)
 			escape_multiline(&sb, output[:])
-			log.info("Compilation stdout:\n%s", strings.to_string(sb))
+			log.infof("Compilation stdout:\n%s", strings.to_string(sb))
 		}
 
-		_, is_bad_status := comp_err.(Maybe(BadExitCode))
-		if comp_err != nil && !(.COMPFAIL in test.flags && is_bad_status) {
+		if comp_err != nil && .COMPFAIL not_in test.flags {
 			log.errorf("compilation failed: %v", comp_err)
 			return
 		}
 
 		if .COMPFAIL in test.flags {
-			if !is_bad_status {
+			if comp_err != .BAD_EXIT_CODE {
 				log.errorf("expected compilation to gracefuly fail, instead err = %v", err)
 			}
-			return
+			return comp_err == .BAD_EXIT_CODE
 		}
 	}
 
 	for tc, idx in test.cases {
 		ctx := new_clone(
-			TestCaseExecContext{runner = r, test = test, judge_path = judge_path, bin_path = user_bin_path},
+			TestCaseExecContext {
+				runner = r,
+				test = test,
+				judge_path = judge_path,
+				bin_path = user_bin_path,
+				test_logger = context.logger,
+			},
 			allocator = r.global_arena,
 		)
 
+		task_counter_task_started(&r.outstanding_tasks)
 		thread.pool_add_task(&r.pool, runtime.heap_allocator(), proc(t: thread.Task) {
 				ctx := (^TestCaseExecContext)(t.data)
-				testcase := ctx.test.cases[t.user_index]
-				context.logger = make_test_logger(ctx.test.name, alloc = ctx.global_arena)
+				defer task_counter_task_finished(&ctx.outstanding_tasks)
 
+				testcase := ctx.test.cases[t.user_index]
 				if ok := run_test_case(ctx, testcase); !ok {
 					joined := strings.concatenate(
 						{ctx.runner.name, "/", ctx.test.name, "/", testcase.name},
@@ -680,6 +764,7 @@ TestCaseExecContext :: struct {
 	test:         Test,
 	judge_path:   string,
 	bin_path:     string,
+	test_logger:  log.Logger,
 }
 
 fileref_id :: proc(r: FileRef) -> string {
@@ -743,7 +828,7 @@ render_diff :: proc(got, want: []byte) -> (res: string, ok: bool) #optional_ok {
 
 run_test_case :: proc(ctx: ^TestCaseExecContext, tc: TestCase) -> (test_success: bool) {
 	defer free_all(context.temp_allocator)
-	context.logger = make_test_logger(tc.name, alloc = ctx.global_arena)
+	context.logger = make_test_logger(tc.name, underlying = ctx.test_logger, alloc = ctx.global_arena)
 
 	log.infof("running test case; judge=%v stdin=%v stdout=%v", ctx.judge_path != "", tc.stdin != {}, tc.stdout != {})
 

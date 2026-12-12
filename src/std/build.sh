@@ -1,4 +1,8 @@
 #!/usr/bin/env sh
+
+SCRIPT_PATH=$(realpath "$0")
+SCRIPT_DIR=$(dirname "$SCRIPT_PATH")
+
 odin build \
     -build-mode=obj \
     -target:linux_amd64 \
@@ -11,4 +15,5 @@ odin build \
     -reloc-mode:static \
     -default-to-panic-allocator \
     -use-single-module \
-    .
+    -out:$SCRIPT_DIR/std.o \
+    $SCRIPT_DIR

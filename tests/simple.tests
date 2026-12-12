@@ -1,4 +1,4 @@
------ TEST hello_world -----
+-------------------- TEST hello_world --------------------
 Simple hello world.
 --- SOURCE
 main() {
@@ -12,5 +12,133 @@ main :: proc() {
     fmt.println("Hello world!")
 }
 --- CASE 1 ---
+--------------
+
+
+-------------------- TEST printn --------------------
+Example 9.1 from https://www.nokia.com/bell-labs/about/dennis-m-ritchie/kbman.html.
+B implementation of the printn std function.
+--- SOURCE
+/* The following function will print a non-negative number, n, to
+  the base b, where 2<=b<=10,  This routine uses the fact that
+  in the ANSCII character set, the digits 0 to 9 have sequential
+  code values.  */
+
+printn_custom(n,b) {
+	extrn putchar;
+	auto a;
+
+	if(a=n/b) /* assignment, not test for equality */
+		printn_custom(a, b); /* recursive */
+	putchar(n%b + '0');
+}
+
+main() {
+    extrn read_int;
+    auto n, b;
+    n = read_int();
+    b = read_int();
+    printn_custom(n, b);
+}
+
+--- JUDGE
+package judge
+import "core:strconv"
+import "core:fmt"
+import "testlib:input"
+main :: proc() {
+    input.words()
+    n := input.read_int(); assert(n >= 0)
+    b := input.read_int(); assert(2 <= b && b <= 10)
+    buf: [100]byte
+    res := strconv.write_int(buf[:], i64(n), b)
+    fmt.print(res)
+}
+--- CASE decimal_0
+--- STDIN
+1 10
+--- CASE decimal_10
+--- STDIN
+10 10
+--- CASE decimal_12059234
+--- STDIN
+12059234 10
+--- CASE binary_129
+--- STDIN
+129 2
+--- CASE octal_8
+--- STDIN
+0 8
+--- CASE base9_230956
+--- STDIN
+230956 9
 ---
 
+
+-------------------- TEST compute_e WSTOKENS --------------------
+Example 9.2 from https://www.nokia.com/bell-labs/about/dennis-m-ritchie/kbman.html.
+Function that computes fractional part of e to about 4000 decimal digits.
+--- SOURCE
+/* The following program will calculate the constant e-2 to about
+   4000 decimal digits, and print it 50 characters to the line in
+   groups of 5 characters.  The method is simple output conversion
+   of the expansion
+     1/2! + 1/3! + ... = .111....
+   where the bases of the digits are 2, 3, 4, . . . */
+
+main() {
+    extrn putchar, n, v;
+    auto i, c, col, a;
+
+    i = col = 0;
+    while (i < n)
+        v[i++] = 1;
+    while (col < 2*n) {
+        a = n+1;
+        c = i = 0;
+        while (i < n) {
+            c =+ v[i] * 10;
+            v[i++] = c % a;
+            c =/ a--;
+        }
+
+        putchar(c+'0');
+        if (!(++col % 5))
+            putchar(col%50 ? ' ' : '*n');
+    }
+    /* Note(anpir): original code read as follows:
+            putchar('*n*n'); 
+       - '*n*n' is not a char literal, possibly string "*n*n" was meant instead?
+       - putchar("*n*n") will try to print address of the string which is UB. */
+    putchar('*n');
+    putchar('*n');
+}
+
+v[2000];
+n 2000;
+--- JUDGE
+package judge
+import "core:fmt"
+v: [2000]int
+N :: 2000
+main :: proc() {
+	i, col: int
+	v = 1
+	for col < 2 * N {
+		c: int
+		a := N + 1
+		for &vi in v {
+			c += vi * 10
+			vi = c % a
+			c /= a
+			a -= 1
+		}
+		fmt.printf("%c", c + '0', flush = false)
+		col += 1; if col % 5 == 0 {
+			fmt.printf("%c", ' ' if col % 50 != 0 else '\n', flush = false)
+		}
+	}
+	fmt.print("\n\n")
+}
+--- CASE 0 ---
+--------------
