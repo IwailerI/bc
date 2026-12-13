@@ -1,11 +1,11 @@
-package print
+package astprint
 
 TokenKind :: enum {
 	NONE,
+	ERROR,
 	KEYWORD,
 	PUNCT,
 	NAME,
-	ERROR,
 	INT_LIT,
 	STRING_LIT,
 }

@@ -58,7 +58,26 @@ from_ast :: proc(file: []^ast.Def) -> TranslationUnit {
 }
 
 register_definitions :: proc(s: ^State, file: []^ast.Def) {
-	{ 	// Allocate all IDs and register external definitions.
+	// Allocate global IDs for functions and data.
+	for d in file {
+		switch node in d.concrete_def {
+		case ^ast.BadDef:
+		case ^ast.VarDef:
+			id := new_id(s)
+			s.name_map[node.name.name] = {
+				id   = Global(id),
+				kind = .DATA,
+			}
+		case ^ast.FuncDef:
+			id := new_id(s)
+			s.name_map[node.name.name] = {
+				id   = Global(id),
+				kind = .FUNC,
+			}
+		}
+	}
+
+	{ 	// Allocate all IDs for external definitions and strings.
 
 		for d in file {
 			ast.traverse(d, s, pre_func, nil)
@@ -66,13 +85,6 @@ register_definitions :: proc(s: ^State, file: []^ast.Def) {
 
 		pre_func :: proc(s: ^State, node: ^ast.Node) -> ast.FlowControl {
 			#partial switch node in node.concrete_node {
-			case ^ast.VarDef:
-				id := new_id(s)
-				s.name_map[node.name.name] = {
-					id   = Global(id),
-					kind = .DATA,
-				}
-				return .SKIP_CHILDREN
 			case ^ast.ExternDeclStmt:
 				for decl in node.decls {
 					if decl.name in s.name_map {
@@ -89,13 +101,6 @@ register_definitions :: proc(s: ^State, file: []^ast.Def) {
 				}
 
 				return .SKIP_CHILDREN
-			case ^ast.FuncDef:
-				id := new_id(s)
-				s.name_map[node.name.name] = {
-					id   = Global(id),
-					kind = .FUNC,
-				}
-				return .RECURSE
 			case ^ast.StringExpr:
 				string_table_get(&s.string_table, transmute(string)node.data)
 				return .SKIP_CHILDREN
@@ -133,15 +138,15 @@ register_definitions :: proc(s: ^State, file: []^ast.Def) {
 			}
 
 			if node.size == nil {
-				append(&s.data, DataDef{id = Global(id), data = data[:]})
+				append(&s.data, DataDef{id = Global(id), data = data[:], size = 1})
 				continue
 			}
 
 			vec_id := Global(new_id(s))
 			append(
 				&s.data,
-				DataDef{id = vec_id, data = data[:]},
-				DataDef{id = id, data = slice.clone([]DataElem{vec_id})},
+				DataDef{id = vec_id, data = data[:], size = max(uint(len(data[:])), uint(node.size.value))},
+				DataDef{id = id, data = slice.clone([]DataElem{vec_id}), size = 1},
 			)
 		case ^ast.FuncDef: register_func(s, node)
 		case ^ast.BadDef: panic("bad def")

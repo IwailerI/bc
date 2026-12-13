@@ -7,13 +7,10 @@ import "core:debug/trace"
 import "core:fmt"
 import "core:log"
 import "core:math/rand"
-import "core:os"
 import "core:rexcode/isa/x86"
 import "core:slice"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
-import "core:terminal/ansi"
 import "core:testing"
 import "core:time"
 
@@ -21,7 +18,6 @@ import "src:ast"
 import "src:ir"
 import irprint "src:ir/print"
 import "src:parser"
-import "src:testutil"
 
 tu_from_source :: proc(t: ^testing.T, src: string) -> ir.TranslationUnit {
 	res, errs := parser.parse(src)

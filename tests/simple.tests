@@ -142,3 +142,140 @@ main :: proc() {
 }
 --- CASE 0 ---
 --------------
+
+
+-------------------- TEST compute_e WSTOKENS --------------------
+Example 9.3 from https://www.nokia.com/bell-labs/about/dennis-m-ritchie/kbman.html.
+printf implementation.
+This is a miracle that this works: backend should spill all arguments to stack. Hopefully in order.
+--- SOURCE
+/* The following function is a general formatting, printing, and
+   conversion subroutine.  The first argument is a format string.
+   Character sequences of the form `%x' are interpreted and cause
+   conversion of type 'x' of the next argument, other character
+   sequences are printed verbatim.   Thus
+
+    printf("delta is %d*n", delta);
+
+    will convert the variable delta to decimal (%d) and print the
+    string with the converted form of delta in place of %d.   The
+    conversions %d-decimal, %o-octal, *s-string and %c-character
+    are allowed.
+
+    This program calls upon the function `printn'. (see section
+    9.1) */
+
+custom_printf(fmt, x1,x2,x3,x4,x5,x6,x7,x8,x9) {
+    extrn printn, char, putchar, blackbox;
+    auto adx, x, c, i, j;
+
+    /* Make compiler spill arguments to stack and pray that they are in order */
+    blackbox(&x1);
+    blackbox(&x2);
+    blackbox(&x3);
+    blackbox(&x4);
+    blackbox(&x5);
+    blackbox(&x6);
+    blackbox(&x7);
+    blackbox(&x8);
+    blackbox(&x9);
+
+    i= 0;	/* fmt index */
+    adx = &x1;	/* argument pointer */
+loop :
+    while((c=char(fmt,i++) ) != '%') {
+        if(c == '*e')
+            return;
+        putchar(c);
+    }
+    x = *adx++;
+    switch c = char(fmt,i++) {
+
+    case 'd': /* decimal */
+    case 'o': /* octal */
+        if(x < 0) {
+            x = -x ;
+            putchar('-');
+        }
+        printn(x, c=='o'?8:10);
+        goto loop;
+
+    case 'c' : /* char */
+        putchar(x);
+        goto loop;
+
+    case 's': /* string */
+        j = 0
+        while(c=char(x, j++)) != '*e')
+            putchar(c);
+        goto loop;
+    }
+    putchar('%') ;
+    i--;
+    adx--;
+    goto loop;
+}
+
+main () {
+    /* Basic decimal printing */
+    custom_printf("Number: %d\n", 42);
+    custom_printf("Negative: %d\n", -123);
+    custom_printf("Zero: %d\n", 0);
+
+    /* Octal printing */
+    custom_printf("Octal: %o\n", 10);
+    custom_printf("Octal: %o\n", 64);
+    custom_printf("Octal: %o\n", 255);
+
+    /* Character printing */
+    custom_printf("Character: %c\n", 'A');
+    custom_printf("Symbol: %c\n", '+');
+    custom_printf("Digit: %c\n", '7');
+
+    /* String printing */
+    custom_printf("Hello, %s!\n", "world");
+    custom_printf("Name: %s\n", "Alice");
+    custom_printf("Message: %s\n", "B language is fun");
+
+    /* Multiple arguments */
+    custom_printf("Name: %s, Age: %d\n", "Alice", 25);
+    custom_printf("Character: %c, Number: %d, Octal: %o\n",
+                  'X', 42, 42);
+    custom_printf("%s scored %d points\n", "Bob", 100);
+
+    /* Mixed formatting */
+    custom_printf("User: %s, ID: %d, Initial: %c\n",
+                  "John", 123, 'J');
+    custom_printf("Decimal: %d, Octal: %o, Character: %c\n",
+                  64, 64, 'A');
+
+    /* Literal percent */
+    custom_printf("Progress: 100%% complete\n");
+
+    /* Maximum nine arguments */
+    custom_printf("%d %d %d %d %d %d %d %d %d\n",
+                  1, 2, 3, 4, 5, 6, 7, 8, 9);
+}
+--- CASE 0 ---
+--- STDOUT
+Number: 42
+Negative: -123
+Zero: 0
+Octal: 12
+Octal: 100
+Octal: 377
+Character: A
+Symbol: +
+Digit: 7
+Hello, world!
+Name: Alice
+Message: B language is fun
+Name: Alice, Age: 25
+Character: X, Number: 42, Octal: 52
+Bob scored 100 points
+User: John, ID: 123, Initial: J
+Decimal: 64, Octal: 100, Character: A
+Progress: 100% complete
+1 2 3 4 5 6 7 8 9
+---
+

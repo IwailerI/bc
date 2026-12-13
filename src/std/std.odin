@@ -182,3 +182,8 @@ read_int :: proc "c" () -> i64 {
 
 	return parse() or_else 0
 }
+
+@(export)
+blackbox :: proc "c" (x: i64) -> i64 {
+	return x
+}

@@ -1,4 +1,4 @@
-package print
+package irprint
 
 import "core:io"
 import vmem "core:mem/virtual"
@@ -21,7 +21,7 @@ DEFAULT_COLORS :: #partial Colors {
 	.COMMENT    = "\x1b[38;5;250m", // light gray
 }
 
-NO_COLORS: Colors : {.NONE ..= .COMMENT = ""}
+NO_COLORS: Colors : {min(TokenKind) ..= max(TokenKind) = ""}
 
 wprint_tokens :: proc(w: io.Writer, t: []Token, colors := DEFAULT_COLORS) {
 	last_kind := TokenKind.NONE

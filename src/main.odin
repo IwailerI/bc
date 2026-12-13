@@ -12,11 +12,13 @@ import "src:elf"
 import "src:linker"
 
 import "src:ast"
+import astprint "src:ast/print"
 import "src:backend/x86"
 import "src:checker"
 import "src:ir"
 import irprint "src:ir/print"
 import "src:parser"
+import "src:source"
 import "src:tokenizer"
 
 args: struct {
@@ -76,18 +78,18 @@ main :: proc() {
 
 	flags.parse_or_exit(&args, os.args)
 
-	source, err := os.read_entire_file(args.inp, context.allocator)
+	source_text, err := os.read_entire_file(args.inp, context.allocator)
 	if err != nil {
 		log.panicf("read input: %v", err)
 	}
-	defer delete(source)
+	defer delete(source_text)
 
 	if args.emit == .TOKENS {
 		tokens: [dynamic]tokenizer.Token
 		defer delete(tokens)
 
 		token_iterator := tokenizer.Iterator {
-			src = string(source),
+			src = string(source_text),
 		}
 
 		for tok in tokenizer.iterate(&token_iterator) {
@@ -105,7 +107,7 @@ main :: proc() {
 		return
 	}
 
-	defs, errs := parser.parse(string(source))
+	defs, errs := parser.parse(string(source_text))
 	defer {
 		for def in defs {
 			ast.destroy(def)
@@ -114,7 +116,7 @@ main :: proc() {
 	}
 	defer delete(errs)
 	if len(errs) > 0 {
-		src := parser.make_source(string(source))
+		src := source.make_source(string(source_text))
 		w := os.to_writer(os.stderr)
 
 		for err in errs {
@@ -125,18 +127,17 @@ main :: proc() {
 	}
 
 	if args.emit == .AST {
-		for def in defs {
-			ast.print_scheme(os.to_writer(args.out), def)
-			os.write_rune(args.out, '\n')
-		}
+		w := os.to_stream(os.stdout)
+		astprint.wprint(w, ..defs, cols = astprint.pick_colors(!args.nocolor))
 
 		return
 	}
 
 	if errs := checker.check(defs); len(errs) > 0 {
+		src := source.make_source(string(source_text))
 		w := os.to_writer(os.stderr)
 		for err in errs {
-			checker.print(w, err)
+			checker.print(w, err, &src)
 		}
 
 		panic("checker returned errors")
