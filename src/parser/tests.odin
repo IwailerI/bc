@@ -130,23 +130,7 @@ destroy_defs :: proc(defs: []^ast.Def) {
 }
 
 reformat :: proc(t: ^testing.T, src, ans: string) {
-	res, errs := parse(src)
-	defer {
-		for v in res {
-			ast.destroy(v)
-		}
-		delete(res)
-	}
-
-	for err in errs {
-		log.errorf("error: %w", err)
-	}
-	had_errs := len(errs) > 0
-	delete(errs)
-	if had_errs {
-		log.error("parse failed with errors")
-		return
-	}
+	res := must_parse(t, src)
 
 	sb := strings.Builder{}
 	defer strings.builder_destroy(&sb)

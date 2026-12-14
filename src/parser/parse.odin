@@ -1,5 +1,9 @@
 package parser
 
+import "base:runtime"
+import "core:mem"
+import vmem "core:mem/virtual"
+import "core:slice"
 import "core:strings"
 
 import "src:ast"
@@ -7,7 +11,13 @@ import "src:tokenizer"
 
 EOF :: 4 // ASCII EOT
 
-parse :: proc(src: string) -> (result: []^ast.Def, errors: []ParseError) {
+TempProcs :: struct {
+	start:  proc(alloc: mem.Allocator) -> (rawptr, mem.Allocator_Error),
+	end:    proc(alloc: mem.Allocator, temp: rawptr) -> mem.Allocator_Error,
+	forget: proc(alloc: mem.Allocator, temp: rawptr) -> mem.Allocator_Error,
+}
+
+parse :: proc(src: string, alloc: mem.Allocator, temp := TempProcs{}) -> (result: []^ast.Def, errors: []ParseError) {
 	drop_comments :: proc(it: rawptr) -> (tokenizer.Token, bool) {
 		for t in tokenizer.iterate((^tokenizer.Iterator)(it)) {
 			if t.kind != .COMMENT {
@@ -22,26 +32,44 @@ parse :: proc(src: string) -> (result: []^ast.Def, errors: []ParseError) {
 		append((^[dynamic]ParseError)(it), err)
 	}
 
+	temp := temp
+
 	it := tokenizer.Iterator {
 		src = src,
 	}
 
 	error_buf: [dynamic]ParseError
 
+	if temp == {} && alloc.procedure == vmem.arena_allocator_proc {
+		temp = {
+			start = proc(alloc: mem.Allocator) -> (temp: rawptr, err: mem.Allocator_Error) {
+				arena := (^vmem.Arena)(alloc.data)
+				temp := vmem.arena_temp_begin(arena) // TODO
+			},
+		}
+	}
+
 	ps := ParserState {
 		it            = &it,
 		next          = drop_comments,
 		error_data    = &error_buf,
 		error_handler = error_handler,
+		alloc         = alloc,
+		temp          = temp,
+		scratch_alloc = context.allocator,
 	}
 
 	res_buf: [dynamic]^ast.Def
 
-	for def in parse_def(&ps) {
-		append(&res_buf, def)
+	{
+		context.allocator = mem.panic_allocator()
+
+		for def in parse_def(&ps) {
+			append(&res_buf, def)
+		}
 	}
 
-	return res_buf[:], error_buf[:]
+	return slice.clone(res_buf[:], alloc), slice.clone(error_buf[:], alloc)
 }
 
 @(private)
@@ -52,6 +80,11 @@ ParserState :: struct {
 	// token source
 	it:            rawptr,
 	next:          proc(it: rawptr) -> (tokenizer.Token, bool),
+
+	// memory
+	alloc:         mem.Allocator,
+	temp:          TempProcs,
+	scratch_alloc: mem.Allocator,
 
 	// error handling
 	error_data:    rawptr,
@@ -135,16 +168,15 @@ take_token :: proc(s: ^ParserState, want := tokenizer.Kind.INVALID) -> (tokenize
 
 @(private)
 parse_name :: proc(s: ^ParserState) -> (expr: ^ast.NameExpr, ok: bool) {
-
 	t := take_token(s, .IDENT) or_return
 	if !is_valid_ident(t.text) {
 		push_error(s, BadTokenError{t, .BAD_IDENTIFIER})
 		return nil, false
 	}
 
-	res := new(ast.NameExpr)
+	res := new(ast.NameExpr, s.alloc)
 	res^ = {
-		name = strings.clone(t.text),
+		name = strings.clone(t.text, s.alloc),
 		span = t.span,
 	}
 	ast.init(res)
@@ -190,7 +222,7 @@ parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: 
 
 		discard_token(s)
 
-		val := new(ast.IntExpr)
+		val := new(ast.IntExpr, s.alloc)
 		val^ = {
 			value = u64(res),
 			span  = t.span,
@@ -337,4 +369,20 @@ is_valid_ident :: proc(s: string) -> bool {
 	}
 
 	return true
+}
+@(private)
+_parser_start_temp_guard_end :: proc(s: ^ParserState, temp: rawptr) {
+	if temp != {} {
+		s.temp.end(s.alloc, temp)
+	}
+}
+
+@(private, deferred_in_out = _parser_start_temp_guard_end)
+parser_state_temp_guard :: proc(s: ^ParserState) -> rawptr {
+	if s.temp != {} {
+		res, _ := s.temp.start(s.alloc)
+		return res
+	}
+
+	return nil
 }

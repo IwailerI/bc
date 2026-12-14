@@ -1,6 +1,5 @@
 package elf
 
-import "core:fmt"
 import "core:slice"
 import "core:strings"
 

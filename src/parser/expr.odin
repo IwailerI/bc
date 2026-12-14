@@ -322,20 +322,11 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 		}
 	}
 
-	atoms: [dynamic]^ast.Expr
-	ops: [dynamic]Op
+	atoms := make([dynamic]^ast.Expr, s.scratch_alloc)
+	defer delete(atoms)
 
-	defer {
-		delete(atoms)
-		for op in ops {
-			tc, ok := op.(TernaryCondition)
-			if !ok {
-				continue
-			}
-			ast.destroy(tc)
-		}
-		delete(ops)
-	}
+	ops := make([dynamic]Op, s.scratch_alloc)
+	defer delete(ops)
 
 	append(&atoms, parse_atom(s) or_return)
 	for {

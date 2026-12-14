@@ -162,7 +162,7 @@ process_run :: proc(
 	stdout: ^[dynamic]byte = nil,
 	stderr: ^[dynamic]byte = nil,
 	working_dir := "",
-	timeout := time.Second,
+	timeout := 10 * time.Second,
 ) -> ProcessRunError {
 	// Guards thread-unsafe os.process_start call.
 	@(static) mu: sync.Mutex

@@ -1,5 +1,6 @@
 package parser
 
+import "core:mem"
 import "core:slice"
 
 import "src:ast"
@@ -21,20 +22,12 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 
 	case .IF:
 		kw, _ := take_token(s) // if
+
 		take_token(s, .PAREN_L) or_return
-
 		cond := parse_expr(s) or_return
-		defer if !success {
-			ast.destroy(cond)
-		}
-
 		take_token(s, .PAREN_R) or_return
 
 		then_branch := parse_stmt(s) or_return
-		defer if !success {
-			ast.destroy(then_branch)
-		}
-
 		last_span := then_branch.span
 
 		else_branch: ^ast.Stmt
@@ -44,7 +37,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 			last_span = else_branch.span
 		}
 
-		res := new(ast.IfStmt)
+		res := new(ast.IfStmt, s.alloc)
 		res^ = {
 			cond      = cond,
 			then_stmt = then_branch,
@@ -57,18 +50,14 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 
 	case .WHILE:
 		kw, _ := take_token(s) // while
+
 		take_token(s, .PAREN_L)
-
 		cond := parse_expr(s) or_return
-		defer if !success {
-			ast.destroy(cond)
-		}
-
 		take_token(s, .PAREN_R)
 
 		body := parse_stmt(s) or_return
 
-		res := new(ast.WhileStmt)
+		res := new(ast.WhileStmt, s.alloc)
 		res^ = {
 			cond = cond,
 			body = body,
@@ -82,13 +71,10 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 		kw, _ := take_token(s) // goto
 
 		label := parse_name(s) or_return
-		defer if !success {
-			ast.destroy(label)
-		}
 
 		semi := take_token(s, .SEMI) or_return
 
-		res := new(ast.GotoStmt)
+		res := new(ast.GotoStmt, s.alloc)
 		res^ = {
 			label = label,
 			span  = tokenizer.span_combine(kw.span, semi.span),
@@ -102,7 +88,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 
 		if (peek_token(s) or_else {}).kind == .SEMI {
 			semi, _ := take_token(s)
-			res := new(ast.ReturnStmt)
+			res := new(ast.ReturnStmt, s.alloc)
 			res^ = {
 				span = tokenizer.span_combine(kw.span, semi.span),
 			}
@@ -112,13 +98,10 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 		}
 
 		expr := parse_expr(s) or_return
-		defer if !success {
-			ast.destroy(expr)
-		}
 
 		semi := take_token(s, .SEMI) or_return
 
-		res := new(ast.ReturnStmt)
+		res := new(ast.ReturnStmt, s.alloc)
 		res^ = {
 			val  = expr,
 			span = tokenizer.span_combine(kw.span, semi.span),
@@ -162,13 +145,8 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 	case .EXTRN:
 		kw, _ := take_token(s) // extrn
 
-		names: [dynamic]^ast.NameExpr
-		defer if !success {
-			for name in names {
-				ast.destroy(name)
-			}
-			delete(names)
-		}
+		names := make([dynamic]^ast.NameExpr, s.scratch_alloc)
+		defer delete(names)
 
 		first := parse_name(s) or_return
 		append(&names, first)
@@ -185,7 +163,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 
 		semi := take_token(s, .SEMI) or_return
 
-		res := new(ast.ExternDeclStmt)
+		res := new(ast.ExternDeclStmt, s.alloc)
 		res^ = {
 			decls = names[:],
 			span  = tokenizer.span_combine(kw.span, semi.span),
@@ -215,13 +193,8 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 
 		first := parse_decl(s) or_return
 
-		decls: [dynamic]^ast.AutoDecl
-		defer if !success {
-			for decl in decls {
-				ast.destroy(decl)
-			}
-			delete(decls)
-		}
+		decls := make([dynamic]^ast.AutoDecl, s.scratch_alloc)
+		defer delete(decls)
 
 		append(&decls, first)
 
@@ -232,7 +205,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 
 		semi := take_token(s, .SEMI) or_return
 
-		res := new(ast.AutoDeclStmt)
+		res := new(ast.AutoDeclStmt, s.alloc)
 		res^ = {
 			decls = decls[:],
 			span  = tokenizer.span_combine(kw.span, semi.span),
@@ -244,21 +217,18 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 	case .SWITCH:
 		kw, _ := take_token(s) // switch
 		val := parse_expr(s) or_return
-		defer if !success {
-			ast.destroy(val)
-		}
 
 		if !next_is(s, .CURLY_L) {
 			// no-op switch
 			stmt := parse_stmt(s) or_return
 			span := stmt.span
-			ast.destroy(stmt)
 
-			res := new(ast.SwitchStmt)
+			res := new(ast.SwitchStmt, s.alloc)
 			res^ = {
 				val  = val,
 				span = tokenizer.span_combine(kw.span, span),
 			}
+
 			ast.init(res)
 
 			return res, true
@@ -270,7 +240,6 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 		stmts: [dynamic]^ast.Stmt
 		cases: [dynamic]^ast.Case
 		defer delete(stmts)
-		defer delete(cases)
 		defer if !success {
 			ast.destroy(last_case)
 
@@ -315,7 +284,7 @@ parse_stmt :: proc(s: ^ParserState) -> (stmt: ^ast.Stmt, success: bool) {
 				val := parse_int(s) or_return
 				colon := take_token(s, .COLON) or_return
 
-				last_case = new(ast.Case)
+				last_case = new(ast.Case, s.alloc)
 				last_case^ = {
 					val  = val,
 					span = tokenizer.span_combine(kw.span, colon.span),

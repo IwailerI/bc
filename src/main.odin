@@ -107,7 +107,13 @@ main :: proc() {
 		return
 	}
 
-	defs, errs := parser.parse(string(source_text))
+	ast_arena: vmem.Arena
+	if err := vmem.arena_init_growing(&ast_arena); err != nil {
+		fmt.panicf("allocate arena for ast: %w", err)
+	}
+	defer vmem.arena_destroy(&ast_arena)
+
+	defs, errs := parser.parse(string(source_text), vmem.arena_allocator(&ast_arena))
 	defer {
 		for def in defs {
 			ast.destroy(def)

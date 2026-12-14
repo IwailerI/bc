@@ -1,28 +1,11 @@
 package ir
 
-import "core:log"
 import "core:testing"
-import "src:ast"
 import "src:ir"
 import "src:parser"
 
 tu_from_source :: proc(t: ^testing.T, src: string) -> TranslationUnit {
-	res, errs := parser.parse(src)
-	for err in errs {
-		log.errorf("parse error: %w", err)
-	}
-
-	testing.expect_value(t, len(errs), 0)
-	delete(errs)
-
-	defer {
-		for v in res {
-			ast.destroy(v)
-		}
-		delete(res)
-	}
-
-	return ir.new_from_ast(res)
+	return ir.new_from_ast(parser.must_parse(t, src))
 }
 
 func_from_source :: proc(t: ^testing.T, src: string) -> FuncDef {

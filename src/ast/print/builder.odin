@@ -179,7 +179,7 @@ emit_node :: proc(dst: ^[dynamic]Token, n: ^ast.Node, depth: int) {
 		}
 	case ^ast.CompoundStmt:
 		if len(c.body) == 0 {
-			push_tokens(dst, Punct("{}"))
+			push_tokens(dst, Punct("{}"), NL)
 			return
 		}
 		push_tokens(dst, Punct("{"), NL)
@@ -215,7 +215,7 @@ emit_node :: proc(dst: ^[dynamic]Token, n: ^ast.Node, depth: int) {
 		for cs in c.cases {
 			push_tokens(dst, indent(depth), Keyword("case"), SPACE)
 			emit_node(dst, cs.val, depth + 1)
-			push_tokens(dst, Punct(":"), NL)
+			push_tokens(dst, Punct(":"), NL, indent(depth + 1))
 			emit_node(dst, cs.body, depth + 1)
 		}
 		push_tokens(dst, indent(depth), Punct("}"), NL)

@@ -144,7 +144,7 @@ main :: proc() {
 --------------
 
 
--------------------- TEST compute_e WSTOKENS --------------------
+-------------------- TEST printf WSTOKENS --------------------
 Example 9.3 from https://www.nokia.com/bell-labs/about/dennis-m-ritchie/kbman.html.
 printf implementation.
 This is a miracle that this works: backend should spill all arguments to stack. Hopefully in order.
@@ -205,8 +205,8 @@ loop :
         goto loop;
 
     case 's': /* string */
-        j = 0
-        while(c=char(x, j++)) != '*e')
+        j = 0;
+        while(c=char(x, j++) != '*e')
             putchar(c);
         goto loop;
     }

@@ -78,7 +78,7 @@ wprint_tokens :: proc(w: io.Writer, tok: []Token, cols := DEFAULT_COLORS) -> io.
 
 to_string :: proc(nodes: ..^$T, cols := DEFAULT_COLORS, sep: []Token = nil, alloc := context.allocator) -> string {
 	sb: strings.Builder
-	wprint(w, ..nodes, cols = cols, sep = sep)
+	wprint(strings.to_stream(&sb), ..nodes, cols = cols, sep = sep)
 
 	if alloc == context.allocator {
 		return strings.to_string(sb)
