@@ -300,7 +300,7 @@ name_check :: proc(defs: []^ast.Def, dst: ^[dynamic]Error) {
 	// }
 }
 
-// calls f for each name in def which is non-local
+// calls on_global_name for each name in def which is non-local
 // reports duplicate local names
 @(private)
 check_local_names :: proc(
@@ -373,7 +373,7 @@ check_local_names :: proc(
 	{
 		pre_func :: proc(data: ^Data, node: ^ast.Node) -> ast.FlowControl {
 			#partial switch n in node.concrete_node {
-			case ^ast.ExternDeclStmt, ^ast.AutoDeclStmt: return .SKIP_CHILDREN
+			case ^ast.ExternDeclStmt, ^ast.AutoDeclStmt, ^ast.LabelStmt: return .SKIP_CHILDREN
 			case ^ast.GotoStmt:
 				val, ok := data.local_names[n.label.name]
 				if !ok {

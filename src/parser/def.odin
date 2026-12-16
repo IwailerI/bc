@@ -67,6 +67,8 @@ parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
 		}
 
 		take_token(s, .PAREN_R) or_return
+
+		sss := name.name
 		stmt := parse_stmt(s) or_return
 
 		def := new(ast.FuncDef, s.alloc)

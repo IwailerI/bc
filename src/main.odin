@@ -11,7 +11,6 @@ import "core:os"
 import "src:elf"
 import "src:linker"
 
-import "src:ast"
 import astprint "src:ast/print"
 import "src:backend/x86"
 import "src:checker"
@@ -111,16 +110,8 @@ main :: proc() {
 	if err := vmem.arena_init_growing(&ast_arena); err != nil {
 		fmt.panicf("allocate arena for ast: %w", err)
 	}
-	defer vmem.arena_destroy(&ast_arena)
 
 	defs, errs := parser.parse(string(source_text), vmem.arena_allocator(&ast_arena))
-	defer {
-		for def in defs {
-			ast.destroy(def)
-		}
-		delete(defs)
-	}
-	defer delete(errs)
 	if len(errs) > 0 {
 		src := source.make_source(string(source_text))
 		w := os.to_writer(os.stderr)

@@ -10,12 +10,14 @@ PrintableToken :: union {
 	Error,
 	Keyword,
 	Punct,
+	Operator,
 	Whitespace,
 	Ident,
 }
 
 Keyword :: distinct string
 Punct :: distinct string
+Operator :: distinct string
 Error :: distinct string
 Whitespace :: distinct string
 Ident :: distinct string
@@ -27,6 +29,7 @@ push_tokens :: proc(dst: ^[dynamic]Token, ts: ..PrintableToken) {
 		case Error: append(dst, Token{kind = .ERROR, data = strings.clone(string(token))})
 		case Keyword: append(dst, Token{kind = .KEYWORD, data = strings.clone(string(token))})
 		case Punct: append(dst, Token{kind = .PUNCT, data = strings.clone(string(token))})
+		case Operator: append(dst, Token{kind = .OPERATOR, data = strings.clone(string(token))})
 		case Whitespace: append(dst, Token{kind = .NONE, data = strings.clone(string(token))})
 		case Ident: append(dst, Token{kind = .NAME, data = strings.clone(string(token))})
 		case nil:
@@ -87,7 +90,7 @@ emit_node :: proc(dst: ^[dynamic]Token, n: ^ast.Node, depth: int) {
 	case ^ast.IntExpr:
 		buf: [32]byte
 		push_tokens(dst, Token{data = fmt.bprint(buf[:], c.value), kind = .INT_LIT})
-	case ^ast.StringExpr: push_tokens(dst, Token{data = string(c.data), kind = .STRING_LIT})
+	case ^ast.StringExpr: push_tokens(dst, Token{data = fmt.aprintf("%q", c.data), kind = .STRING_LIT})
 	case ^ast.CallExpr:
 		push_tokens(dst, Keyword("call"), SPACE)
 		emit_node(dst, c.f, depth + 1)
@@ -150,7 +153,7 @@ emit_node :: proc(dst: ^[dynamic]Token, n: ^ast.Node, depth: int) {
 		}
 		push_tokens(dst, Punct("("), SPACE)
 		emit_node(dst, c.lhs, depth + 1)
-		push_tokens(dst, NL, indent(depth), Punct(BINOP_STRING[c.op]), SPACE)
+		push_tokens(dst, NL, indent(depth), Operator(BINOP_STRING[c.op]), SPACE)
 		emit_node(dst, c.rhs, depth + 1)
 		push_tokens(dst, SPACE, Punct(")"))
 	case ^ast.UnaryOpExpr:
@@ -171,9 +174,9 @@ emit_node :: proc(dst: ^[dynamic]Token, n: ^ast.Node, depth: int) {
 		if c.op in IS_SUFFIX {
 			push_tokens(dst, Punct("("), SPACE)
 			emit_node(dst, c.val, depth + 1)
-			push_tokens(dst, SPACE, Punct(UNOP_STRING[c.op]), SPACE, Punct(")"))
+			push_tokens(dst, SPACE, Operator(UNOP_STRING[c.op]), SPACE, Punct(")"))
 		} else {
-			push_tokens(dst, Punct("("), SPACE, Punct(UNOP_STRING[c.op]), SPACE)
+			push_tokens(dst, Punct("("), SPACE, Operator(UNOP_STRING[c.op]), SPACE)
 			emit_node(dst, c.val, depth + 1)
 			push_tokens(dst, SPACE, Punct(")"))
 		}
@@ -225,7 +228,9 @@ emit_node :: proc(dst: ^[dynamic]Token, n: ^ast.Node, depth: int) {
 		push_tokens(dst, NL)
 	case ^ast.ReturnStmt:
 		push_tokens(dst, Keyword("return"), SPACE)
-		emit_node(dst, c.val, depth + 1)
+		if c.val != nil {
+			emit_node(dst, c.val, depth + 1)
+		}
 		push_tokens(dst, NL)
 	case ^ast.ImplicitStmt:
 		// push_tokens(dst, Keyword("implicit"), SPACE)

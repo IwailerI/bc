@@ -844,7 +844,7 @@ run_test_case :: proc(ctx: ^TestCaseExecContext, tc: TestCase) -> (test_success:
 		}
 
 		escape_multiline(sb, buf)
-		log.infof("%s stderr:\n%s", strings.to_string(sb^), what, location = loc)
+		log.infof("%s stderr:\n%s", what, strings.to_string(sb^), location = loc)
 	}
 
 	want_stdout: []byte

@@ -1,6 +1,4 @@
 main() {
-    switch expr1 {
-    case 1:
-    }
+    extrn printn;
+    printn(123, 10);
 }
-

@@ -454,6 +454,9 @@ compile_entrypoint :: proc(s: ^CompilerState) {
 
 	isa.label_set_at(&s.label_buf, main_startup, &s.instr_buf)
 
+	// align stack to 17 bytes
+	x86.emit_sub(&s.instr_buf, x86.GPR64.RSP, i32(8))
+
 	// call main
 	main_data := s.globals[s.unit.main_func]
 	assert(main_data.type == .FUNC)

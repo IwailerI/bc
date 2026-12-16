@@ -5,6 +5,7 @@ TokenKind :: enum {
 	ERROR,
 	KEYWORD,
 	PUNCT,
+	OPERATOR,
 	NAME,
 	INT_LIT,
 	STRING_LIT,

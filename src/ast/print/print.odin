@@ -15,9 +15,10 @@ DEFAULT_COLORS :: Colors {
 	.ERROR      = ansi.CSI + ansi.FG_COLOR_8_BIT + ";203" + ansi.SGR, // red
 	.KEYWORD    = ansi.CSI + ansi.FG_COLOR_8_BIT + ";141" + ansi.SGR, // magenta
 	.PUNCT      = ansi.CSI + ansi.FG_COLOR_8_BIT + ";245" + ansi.SGR, // gray
+	.OPERATOR   = ansi.CSI + ansi.FG_COLOR_8_BIT + ";180" + ansi.SGR, // sandy
 	.NAME       = ansi.CSI + ansi.FG_COLOR_8_BIT + ";118" + ansi.SGR, // lime
-	.INT_LIT    = ansi.CSI + ansi.FG_COLOR_8_BIT + ";180" + ansi.SGR, // orange
-	.STRING_LIT = ansi.CSI + ansi.FG_COLOR_8_BIT + ";180" + ansi.SGR, // orange
+	.INT_LIT    = ansi.CSI + ansi.FG_COLOR_8_BIT + ";202" + ansi.SGR, // orange
+	.STRING_LIT = ansi.CSI + ansi.FG_COLOR_8_BIT + ";202" + ansi.SGR, // orange
 }
 
 NO_COLORS :: Colors {

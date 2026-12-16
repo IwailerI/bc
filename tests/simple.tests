@@ -14,6 +14,43 @@ main :: proc() {
 --- CASE 1 ---
 --------------
 
+-------------------- TEST addmul --------------------
+Compute a + (b * c).
+--- SOURCE
+main() {
+    extrn read_int, printf;
+    auto a, b, c, res;
+    a = read_int();
+    b = read_int();
+    c = read_int();
+    res = a + b * c;
+    printf("%d*n", res);
+}
+--- JUDGE
+package judge
+import "testlib:input"
+import "core:fmt"
+main :: proc() {
+    input.words()
+    a := input.read_int()
+    b := input.read_int()
+    c := input.read_int()
+    res := a + b * c
+    fmt.println(res)
+}
+--- CASE 1 ---
+--- STDIN
+1 2 3
+--- CASE 2 ---
+--- STDIN
+-100 2 53
+--- CASE 3 ---
+--- STDIN
+325 236 123
+--- CASE 4 ---
+--- STDIN
+98999999 12949294194 -232036341
+-------------
 
 -------------------- TEST printn --------------------
 Example 9.1 from https://www.nokia.com/bell-labs/about/dennis-m-ritchie/kbman.html.
@@ -40,7 +77,6 @@ main() {
     b = read_int();
     printn_custom(n, b);
 }
-
 --- JUDGE
 package judge
 import "core:strconv"
@@ -144,7 +180,7 @@ main :: proc() {
 --------------
 
 
--------------------- TEST printf WSTOKENS --------------------
+-------------------- TEST printf --------------------
 Example 9.3 from https://www.nokia.com/bell-labs/about/dennis-m-ritchie/kbman.html.
 printf implementation.
 This is a miracle that this works: backend should spill all arguments to stack. Hopefully in order.
@@ -218,42 +254,42 @@ loop :
 
 main () {
     /* Basic decimal printing */
-    custom_printf("Number: %d\n", 42);
-    custom_printf("Negative: %d\n", -123);
-    custom_printf("Zero: %d\n", 0);
+    custom_printf("Number: %d*n", 42);
+    custom_printf("Negative: %d*n", -123);
+    custom_printf("Zero: %d*n", 0);
 
     /* Octal printing */
-    custom_printf("Octal: %o\n", 10);
-    custom_printf("Octal: %o\n", 64);
-    custom_printf("Octal: %o\n", 255);
+    custom_printf("Octal: %o*n", 10);
+    custom_printf("Octal: %o*n", 64);
+    custom_printf("Octal: %o*n", 255);
 
     /* Character printing */
-    custom_printf("Character: %c\n", 'A');
-    custom_printf("Symbol: %c\n", '+');
-    custom_printf("Digit: %c\n", '7');
+    custom_printf("Character: %c*n", 'A');
+    custom_printf("Symbol: %c*n", '+');
+    custom_printf("Digit: %c*n", '7');
 
     /* String printing */
-    custom_printf("Hello, %s!\n", "world");
-    custom_printf("Name: %s\n", "Alice");
-    custom_printf("Message: %s\n", "B language is fun");
+    custom_printf("Hello, %s!*n", "world");
+    custom_printf("Name: %s*n", "Alice");
+    custom_printf("Message: %s*n", "B language is fun");
 
     /* Multiple arguments */
-    custom_printf("Name: %s, Age: %d\n", "Alice", 25);
-    custom_printf("Character: %c, Number: %d, Octal: %o\n",
+    custom_printf("Name: %s, Age: %d*n", "Alice", 25);
+    custom_printf("Character: %c, Number: %d, Octal: %o*n",
                   'X', 42, 42);
-    custom_printf("%s scored %d points\n", "Bob", 100);
+    custom_printf("%s scored %d points*n", "Bob", 100);
 
     /* Mixed formatting */
-    custom_printf("User: %s, ID: %d, Initial: %c\n",
+    custom_printf("User: %s, ID: %d, Initial: %c*n",
                   "John", 123, 'J');
-    custom_printf("Decimal: %d, Octal: %o, Character: %c\n",
+    custom_printf("Decimal: %d, Octal: %o, Character: %c*n",
                   64, 64, 'A');
 
     /* Literal percent */
-    custom_printf("Progress: 100%% complete\n");
+    custom_printf("Progress: 100%% complete*n");
 
     /* Maximum nine arguments */
-    custom_printf("%d %d %d %d %d %d %d %d %d\n",
+    custom_printf("%d %d %d %d %d %d %d %d %d*n",
                   1, 2, 3, 4, 5, 6, 7, 8, 9);
 }
 --- CASE 0 ---
