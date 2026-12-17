@@ -29,6 +29,8 @@ import "src:ir"
 //
 // SPECIAL
 // RSP = stack pointer
+//
+// RSP % 16 == 8 on function entry.
 
 @(rodata)
 CALLEE_SAVED_REGISTERS := [?]x86.GPR64{.RBX, .RBP, .R12, .R13, .R14, .R15}
@@ -142,6 +144,7 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 	}
 
 	// zero out locals
+	// TODO: move to IR
 	for offset in 0 ..< allocs_size {
 		slot := s.first_local_alloc + offset
 		if slot in stack_slot_init {

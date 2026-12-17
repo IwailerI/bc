@@ -52,6 +52,84 @@ main :: proc() {
 98999999 12949294194 -232036341
 -------------
 
+-------------------- TEST func_10args --------------------
+Function with 10 arguments.
+--- SOURCE
+f(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9) {
+    return a0 + a1 * a2 * a3 + a4 - a5 + a6 * a7 * a8 - a9;
+}
+
+main() {
+    extrn read_int, printf;
+
+    auto a0, a1, a2, a3, a4, a5, a6, a7, a8, a9;
+    a0 = read_int();
+    a1 = read_int();
+    a2 = read_int();
+    a3 = read_int();
+    a4 = read_int();
+    a5 = read_int();
+    a6 = read_int();
+    a7 = read_int();
+    a8 = read_int();
+    a9 = read_int();
+
+    auto res;
+    res = f(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
+
+    printf("%d*n", res);
+}
+--- JUDGE
+package judge
+import "testlib:input"
+import "core:fmt"
+main :: proc() {
+    input.words()
+    a0 := input.read_int()
+    a1 := input.read_int()
+    a2 := input.read_int()
+    a3 := input.read_int()
+    a4 := input.read_int()
+    a5 := input.read_int()
+    a6 := input.read_int()
+    a7 := input.read_int()
+    a8 := input.read_int()
+    a9 := input.read_int()
+    res := a0 + a1 * a2 * a3 + a4 - a5 + a6 * a7 * a8 - a9
+    fmt.println(res)
+}
+-------------------------------------------------------------------- CASE 1 ---
+--- STDIN
+307    -668    704   -487   -754   -574   -484   -542     36   -603
+-------------------------------------------------------------------- CASE 2 ---
+--- STDIN
+858    -966    136   -340     35    481     89   -615    136    191
+-------------------------------------------------------------------- CASE 3 ---
+--- STDIN
+460    -181    170   -501    128   -870    -54     53    820    143
+-------------------------------------------------------------------- CASE 4 ---
+--- STDIN
+-555    876   -626    535    -93    840    515    620   -964   -141
+-------------------------------------------------------------------- CASE 5 ---
+--- STDIN
+504    -897   -342   -494    680   -274    843    491   -29     606
+-------------------------------------------------------------------- CASE 6 --- 
+--- STDIN
+-528    257    447   -254    773     56    583    542   -478     90
+-------------------------------------------------------------------- CASE 7 --- 
+--- STDIN
+-53     233   -407    619    221    887     56   -612   -352    651
+-------------------------------------------------------------------- CASE 8 --- 
+--- STDIN
+-845   -274   -667   -744   -49    -585   -332   -900    184    809
+-------------------------------------------------------------------- CASE 9 --- 
+--- STDIN
+938     248    -85    358   -907    552   -714    988    288   -192
+-------------------------------------------------------------------- CASE 10--- 
+--- STDIN
+945     130   -448    238    413    757    440    -94    891    515
+-------------------------------------------------------------------------------
+
 -------------------- TEST printn --------------------
 Example 9.1 from https://www.nokia.com/bell-labs/about/dennis-m-ritchie/kbman.html.
 B implementation of the printn std function.
@@ -179,11 +257,79 @@ main :: proc() {
 --- CASE 0 ---
 --------------
 
-
 -------------------- TEST printf --------------------
+Simple prints using built-in printf.
+--- SOURCE
+main () {
+    extrn printf;
+    /* Basic decimal printing */
+    printf("Number: %d*n", 42);
+    printf("Negative: %d*n", -123);
+    printf("Zero: %d*n", 0);
+
+    /* Octal printing */
+    printf("Octal: %o*n", 10);
+    printf("Octal: %o*n", 64);
+    printf("Octal: %o*n", 255);
+
+    /* Character printing */
+    printf("Character: %c*n", 'A');
+    printf("Symbol: %c*n", '+');
+    printf("Digit: %c*n", '7');
+
+    /* String printing */
+    printf("Hello, %s!*n", "world");
+    printf("Name: %s*n", "Alice");
+    printf("Message: %s*n", "B language is fun");
+
+    /* Multiple arguments */
+    printf("Name: %s, Age: %d*n", "Alice", 25);
+    printf("Character: %c, Number: %d, Octal: %o*n",
+                  'X', 42, 42);
+    printf("%s scored %d points*n", "Bob", 100);
+
+    /* Mixed formatting */
+    printf("User: %s, ID: %d, Initial: %c*n",
+                  "John", 123, 'J');
+    printf("Decimal: %d, Octal: %o, Character: %c*n",
+                  64, 64, 'A');
+
+    /* Literal percent */
+    printf("Progress: 100% complete*n");
+
+    /* Nine arguments */
+    printf("%d %d %d %d %d %d %d %d %d*n",
+                  1, 2, 3, 4, 5, 6, 7, 8, 9);
+}
+--- CASE 0 ---
+--- STDOUT
+Number: 42
+Negative: -123
+Zero: 0
+Octal: 12
+Octal: 100
+Octal: 377
+Character: A
+Symbol: +
+Digit: 7
+Hello, world!
+Name: Alice
+Message: B language is fun
+Name: Alice, Age: 25
+Character: X, Number: 42, Octal: 52
+Bob scored 100 points
+User: John, ID: 123, Initial: J
+Decimal: 64, Octal: 100, Character: A
+Progress: 100% complete
+1 2 3 4 5 6 7 8 9
+---
+
+
+-------------------- TEST custom_printf --------------------
 Example 9.3 from https://www.nokia.com/bell-labs/about/dennis-m-ritchie/kbman.html.
 printf implementation.
-This is a miracle that this works: backend should spill all arguments to stack. Hopefully in order.
+This implementation is heavily modified. Instead of a scuffed varargs that is not guaranteed to work,
+we pass arguments in a vector.
 --- SOURCE
 /* The following function is a general formatting, printing, and
    conversion subroutine.  The first argument is a format string.
@@ -201,23 +347,12 @@ This is a miracle that this works: backend should spill all arguments to stack. 
     This program calls upon the function `printn'. (see section
     9.1) */
 
-custom_printf(fmt, x1,x2,x3,x4,x5,x6,x7,x8,x9) {
+custom_printf_vec(fmt, args) {
     extrn printn, char, putchar, blackbox;
     auto adx, x, c, i, j;
 
-    /* Make compiler spill arguments to stack and pray that they are in order */
-    blackbox(&x1);
-    blackbox(&x2);
-    blackbox(&x3);
-    blackbox(&x4);
-    blackbox(&x5);
-    blackbox(&x6);
-    blackbox(&x7);
-    blackbox(&x8);
-    blackbox(&x9);
-
     i= 0;	/* fmt index */
-    adx = &x1;	/* argument pointer */
+    adx = args;	/* argument pointer */
 loop :
     while((c=char(fmt,i++) ) != '%') {
         if(c == '*e')
@@ -242,7 +377,7 @@ loop :
 
     case 's': /* string */
         j = 0;
-        while(c=char(x, j++) != '*e')
+        while((c=char(x, j++)) != '*e')
             putchar(c);
         goto loop;
     }
@@ -250,6 +385,20 @@ loop :
     i--;
     adx--;
     goto loop;
+}
+
+custom_printf(fmt, a1, a2, a3, a4, a5, a6, a7, a8, a9) {
+    auto vec 9;
+    vec[0] = a1;
+    vec[1] = a2;
+    vec[2] = a3;
+    vec[3] = a4;
+    vec[4] = a5;
+    vec[5] = a6;
+    vec[6] = a7;
+    vec[7] = a8;
+    vec[8] = a9;
+    custom_printf_vec(fmt, vec);
 }
 
 main () {
@@ -286,7 +435,7 @@ main () {
                   64, 64, 'A');
 
     /* Literal percent */
-    custom_printf("Progress: 100%% complete*n");
+    custom_printf("Progress: 100% complete*n");
 
     /* Maximum nine arguments */
     custom_printf("%d %d %d %d %d %d %d %d %d*n",

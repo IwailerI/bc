@@ -110,16 +110,40 @@ register_definitions :: proc(s: ^State, file: []^ast.Def) {
 		}
 	}
 
-	// Register all string definitions.
-	reserve(&s.data, len(s.string_table.data))
-	for str, id in s.string_table.data {
-		ensure(len(str) % 8 == 0)
-		data: [dynamic]DataElem
-		reserve(&data, len(str) / 8)
-		for elem in slice.reinterpret([]u64le, transmute([]byte)(str)) {
-			append(&data, ir.Word(elem))
+	{ 	// Register all string definitions.
+		D :: struct {
+			s: string,
+			g: Global,
 		}
-		append(&s.data, DataDef{id = id, data = data[:]})
+		stab_data := make([]D, len(s.string_table.data))
+		defer delete(stab_data)
+		n := 0
+
+		for str, id in s.string_table.data {
+			stab_data[n] = {str, id}
+			n += 1
+		}
+
+		slice.sort_by(stab_data, proc(l, r: D) -> bool {
+			if l.s != r.s {
+				return l.s < r.s
+			} else {
+				return l.g < r.g
+			}
+		})
+
+		reserve(&s.data, len(s.string_table.data))
+		for d in stab_data {
+			str := d.s
+			id := d.g
+			ensure(len(str) % 8 == 0)
+			data: [dynamic]DataElem
+			reserve(&data, len(str) / 8)
+			for elem in slice.reinterpret([]u64le, transmute([]byte)(str)) {
+				append(&data, ir.Word(elem))
+			}
+			append(&s.data, DataDef{id = id, data = data[:], size = len(data)})
+		}
 	}
 
 	// Register all variable and function definitions
