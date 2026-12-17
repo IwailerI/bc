@@ -263,12 +263,22 @@ relocate :: proc(
 		for reloc in sec.relocs {
 			sym := localsymtab[reloc.sym]
 
+			verbose := reloc.addend == 0x14c
+			l := context.logger
+			if !verbose {
+				l = {}
+			}
+			context.logger = l
+
 			id := symid(Symbol{symbol = sym, unit = sec.unit})
 			assert(id.data != nil)
 
-			globalsym := symtab[id]
+			globalsym, found := symtab[id]
+			assert(found)
 
-			s := i64(section_vaddr[{section = globalsym.section_idx, unit = uint(globalsym.unit)}] + globalsym.value)
+			s := i64(
+				section_vaddr[SecID{section = globalsym.section_idx, unit = uint(globalsym.unit)}] + globalsym.value,
+			)
 
 			got_s: i64
 			if elf.rela_requires_got(reloc.type) {
@@ -299,10 +309,6 @@ process_symbols :: proc(syms: []Symbol) -> map[SymID]Symbol {
 	defer delete(undef)
 
 	for sym in syms {
-		if sym.type == .SECTION {
-			continue
-		}
-
 		id := symid(sym)
 		if id.data == nil {
 			continue
@@ -318,8 +324,7 @@ process_symbols :: proc(syms: []Symbol) -> map[SymID]Symbol {
 		case elf.SECTION_COMMON, elf.SECTION_LORESERVE ..= elf.SECTION_HIRESERVE:
 			panic("linker: symbol has some resolved section index that is not supported")
 		case:
-			_, already_defined := res[id]
-			if already_defined {
+			if _, already_defined := res[id]; already_defined {
 				fmt.panicf("linker: symbol %d (unit %d) defined multiple times", id.data, id.unit)
 			}
 

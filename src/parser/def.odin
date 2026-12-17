@@ -1,5 +1,6 @@
 package parser
 
+import "core:slice"
 import "src:ast"
 import "src:tokenizer"
 
@@ -16,7 +17,7 @@ parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
 		// name ;
 		discard_token(s) // ;
 
-		def := new(ast.VarDef)
+		def := new(ast.VarDef, s.alloc)
 		def^ = {
 			name = name,
 			span = tokenizer.span_combine(name.span, token.span),
@@ -36,7 +37,7 @@ parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
 		take_token(s, .BRACKET_R) or_return
 
 		vals, vals_span := parse_ival_list(s) or_return
-		def := new(ast.VarDef)
+		def := new(ast.VarDef, s.alloc)
 		def^ = {
 			span = tokenizer.span_combine(name.span, vals_span),
 			name = name,
@@ -51,13 +52,8 @@ parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
 		// name ( args ) stmt
 		discard_token(s) // (
 
-		args: [dynamic]^ast.NameExpr
-		defer if !success {
-			for name in args {
-				ast.destroy(name)
-			}
-			delete(args)
-		}
+		args := make([dynamic]^ast.NameExpr, s.scratch_alloc)
+		defer delete(args)
 
 		next := peek_token(s) or_return
 		if next.kind != .PAREN_R {
@@ -71,13 +67,15 @@ parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
 		}
 
 		take_token(s, .PAREN_R) or_return
+
+		sss := name.name
 		stmt := parse_stmt(s) or_return
 
-		def := new(ast.FuncDef)
+		def := new(ast.FuncDef, s.alloc)
 		def^ = {
 			name = name,
 			body = stmt,
-			args = args[:],
+			args = slice.clone(args[:], s.alloc),
 		}
 		ast.init(def)
 
@@ -87,7 +85,7 @@ parse_def :: proc(s: ^ParserState) -> (def: ^ast.Def, success: bool) {
 		// name (ival (,ival)*)? ;
 		vals, vals_span := parse_ival_list(s) or_return
 
-		def := new(ast.VarDef)
+		def := new(ast.VarDef, s.alloc)
 		def^ = {
 			name = name,
 			vals = vals,
@@ -107,13 +105,8 @@ parse_ival_list :: proc(s: ^ParserState) -> (res: []ast.IVal, span: tokenizer.Sp
 		return nil, t.span, true
 	}
 
-	vals: [dynamic]ast.IVal
-	defer if !success {
-		for v in vals {
-			ast.destroy(v)
-		}
-		delete(vals)
-	}
+	vals := make([dynamic]ast.IVal, s.scratch_alloc)
+	defer delete(vals)
 
 	loop: for {
 		next, ok := peek_token(s)
@@ -139,7 +132,7 @@ parse_ival_list :: proc(s: ^ParserState) -> (res: []ast.IVal, span: tokenizer.Sp
 		punct := peek_token(s) or_return
 		#partial switch punct.kind {
 		case .SEMI: break loop
-		case .COMMA: take_token(s)
+		case .COMMA: discard_token(s)
 		case:
 			push_error(s, WrongTokenError{got = punct, want = {.SEMI, .COMMA}})
 			return {}, {}, false
@@ -148,5 +141,7 @@ parse_ival_list :: proc(s: ^ParserState) -> (res: []ast.IVal, span: tokenizer.Sp
 
 	semi, _ := take_token(s, .SEMI)
 	span = tokenizer.span_combine(span, semi.span)
-	return vals[:], span, true
+	res = slice.clone(vals[:], s.alloc)
+
+	return res, span, true
 }

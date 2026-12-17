@@ -29,19 +29,10 @@ init_node :: proc(node: ^$T) -> ^T where intrinsics.type_is_subtype_of(T, Node),
 	return node
 }
 
-// init_ival :: proc(val: IVal) -> IVal {
-// 	switch val in val {
-// 	case ^IntExpr: init(val)
-// 	case ^NameExpr: init(val)
-// 	}
-// 	return val
-// }
-
 init :: proc {
 	init_def,
 	init_expr,
 	init_stmt,
-	// init_ival,
 	init_node,
 }
 

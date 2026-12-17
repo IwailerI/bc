@@ -442,3 +442,37 @@ print_schema_to_string :: proc(node: ^Node) -> string {
 	print_scheme(w, node)
 	return strings.to_string(sb)
 }
+
+node_type_string :: proc(n: ^Node) -> string {
+	if n == nil {
+		return "nil"
+	}
+
+	switch _ in n.concrete_node {
+	case ^BadDef: return "bad definition"
+	case ^VarDef: return "variable defnition"
+	case ^FuncDef: return "function definition"
+	case ^BadExpr: return "bad expression"
+	case ^NameExpr: return "name expression"
+	case ^IntExpr: return "integer expression"
+	case ^StringExpr: return "string expression"
+	case ^CallExpr: return "call expression"
+	case ^ConditionalExpr: return "conditional expression"
+	case ^BinOpExpr: return "binary expression"
+	case ^UnaryOpExpr: return "unary expression"
+	case ^BadStmt: return "bad statement"
+	case ^CompoundStmt: return "compound statement"
+	case ^IfStmt: return "if statement"
+	case ^WhileStmt: return "while statement"
+	case ^SwitchStmt: return "switch statement"
+	case ^GotoStmt: return "goto statement"
+	case ^ReturnStmt: return "return statement"
+	case ^ImplicitStmt: return "implicit statement"
+	case ^LabelStmt: return "label statement"
+	case ^AutoDeclStmt: return "automatic declaration statement"
+	case ^ExternDeclStmt: return "external declaration statement"
+	case ^AutoDecl: return "automatic declaration"
+	case ^Case: return "switch case"
+	case: return "invalid ast node"
+	}
+}

@@ -18,17 +18,22 @@ lchar :: proc "c" (data: [^]byte, i: i64, c: i64) {
 }
 
 @(export)
-getchar :: proc() -> i64 {
+getchar :: proc "c" () -> i64 {
+	context = runtime.default_context()
+	return i64(getchar_internal() or_else EOF)
+}
+
+getchar_internal :: proc() -> (byte, bool) {
 	buf: [1]u8
 	n, errno := linux.read(linux.STDIN_FILENO, buf[:])
 	if n == 0 || errno != .NONE {
-		return EOF
+		return 0, false
 	}
-	return i64(buf[0])
+	return buf[0], true
 }
 
 @(export)
-putchar :: proc(c: i64) {
+putchar :: proc "c" (c: i64) {
 	buf := [1]u8{u8(i8(c))}
 	linux.write(linux.STDOUT_FILENO, buf[:])
 }
@@ -133,4 +138,52 @@ printf :: proc "c" (fmt: [^]u8, #c_vararg args: ..i64) {
 }
 
 @(export)
-donothing :: proc "c" () {  }
+read_int :: proc "c" () -> i64 {
+	context = runtime.default_context()
+
+	parse :: proc() -> (res: i64, ok: bool) {
+		c: byte = ' '
+		negative: bool
+		digits: int
+
+		// consume whitespace & find sign
+		loop: for {
+			switch c := getchar_internal() or_return; c {
+			case ' ', '\t', '\n', '\r', '\v', '\f': continue
+			case '-': negative = true
+			case '+': negative = false
+			case '0' ..= '9':
+				res += i64(c - '0')
+				digits += 1
+			case: return 0, false
+			}
+			break loop
+		}
+
+		loop2: for {
+			switch c := getchar_internal() or_break loop2; c {
+			case '0' ..= '9':
+				res = res * 10 + i64(c - '0')
+				digits += 1
+			case: break loop2
+			}
+		}
+
+		if digits < 1 {
+			return 0, false
+		}
+
+		if negative {
+			res = -res
+		}
+
+		return res, true
+	}
+
+	return parse() or_else 0
+}
+
+@(export)
+blackbox :: proc "c" (x: i64) -> i64 {
+	return x
+}

@@ -1,5 +1,8 @@
 package parser
 
+import "base:runtime"
+import "core:mem"
+import "core:slice"
 import "core:strings"
 
 import "src:ast"
@@ -7,7 +10,7 @@ import "src:tokenizer"
 
 EOF :: 4 // ASCII EOT
 
-parse :: proc(src: string) -> (result: []^ast.Def, errors: []ParseError) {
+parse :: proc(src: string, alloc: mem.Allocator) -> (result: []^ast.Def, errors: []ParseError) {
 	drop_comments :: proc(it: rawptr) -> (tokenizer.Token, bool) {
 		for t in tokenizer.iterate((^tokenizer.Iterator)(it)) {
 			if t.kind != .COMMENT {
@@ -26,22 +29,32 @@ parse :: proc(src: string) -> (result: []^ast.Def, errors: []ParseError) {
 		src = src,
 	}
 
-	error_buf: [dynamic]ParseError
+	scratch_alloc := context.allocator
+
+	error_buf := make([dynamic]ParseError, scratch_alloc)
+	defer delete(error_buf)
 
 	ps := ParserState {
 		it            = &it,
 		next          = drop_comments,
 		error_data    = &error_buf,
 		error_handler = error_handler,
+		alloc         = alloc,
+		scratch_alloc = scratch_alloc,
 	}
 
-	res_buf: [dynamic]^ast.Def
+	res_buf := make([dynamic]^ast.Def, scratch_alloc)
+	defer delete(res_buf)
 
-	for def in parse_def(&ps) {
-		append(&res_buf, def)
+	{
+		context.allocator = mem.panic_allocator()
+
+		for def in parse_def(&ps) {
+			append(&res_buf, def)
+		}
 	}
 
-	return res_buf[:], error_buf[:]
+	return slice.clone(res_buf[:], alloc), slice.clone(error_buf[:], alloc)
 }
 
 @(private)
@@ -52,6 +65,10 @@ ParserState :: struct {
 	// token source
 	it:            rawptr,
 	next:          proc(it: rawptr) -> (tokenizer.Token, bool),
+
+	// memory
+	alloc:         mem.Allocator,
+	scratch_alloc: mem.Allocator,
 
 	// error handling
 	error_data:    rawptr,
@@ -135,16 +152,15 @@ take_token :: proc(s: ^ParserState, want := tokenizer.Kind.INVALID) -> (tokenize
 
 @(private)
 parse_name :: proc(s: ^ParserState) -> (expr: ^ast.NameExpr, ok: bool) {
-
 	t := take_token(s, .IDENT) or_return
 	if !is_valid_ident(t.text) {
 		push_error(s, BadTokenError{t, .BAD_IDENTIFIER})
 		return nil, false
 	}
 
-	res := new(ast.NameExpr)
+	res := new(ast.NameExpr, s.alloc)
 	res^ = {
-		name = strings.clone(t.text),
+		name = strings.clone(t.text, s.alloc),
 		span = t.span,
 	}
 	ast.init(res)
@@ -190,7 +206,7 @@ parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: 
 
 		discard_token(s)
 
-		val := new(ast.IntExpr)
+		val := new(ast.IntExpr, s.alloc)
 		val^ = {
 			value = u64(res),
 			span  = t.span,
@@ -226,7 +242,7 @@ parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: 
 		}
 
 		discard_token(s)
-		res := new(ast.IntExpr)
+		res := new(ast.IntExpr, s.alloc)
 		res^ = {
 			value = val,
 			span  = t.span,
@@ -243,8 +259,8 @@ parse_int :: proc(s: ^ParserState, silent := false) -> (expr: ^ast.IntExpr, ok: 
 }
 
 @(private)
-make_null_stmt :: proc(span: tokenizer.Span) -> ^ast.CompoundStmt {
-	res := new(ast.CompoundStmt)
+make_null_stmt :: proc(s: ^ParserState, span: tokenizer.Span) -> ^ast.CompoundStmt {
+	res := new(ast.CompoundStmt, s.alloc)
 	res.span = span
 	ast.init(res)
 	return res
@@ -261,10 +277,8 @@ parse_string :: proc(s: ^ParserState) -> (expr: ^ast.StringExpr, success: bool) 
 	data := t.text[1:len(t.text) - 1]
 	offset := 1
 
-	parsed: [dynamic]byte
-	defer if !success {
-		delete(parsed)
-	}
+	parsed := make([dynamic]byte, s.scratch_alloc)
+	defer delete(parsed)
 
 	reserve(&parsed, len(data))
 
@@ -298,9 +312,9 @@ parse_string :: proc(s: ^ParserState) -> (expr: ^ast.StringExpr, success: bool) 
 		offset += 2
 	}
 
-	res := new(ast.StringExpr)
+	res := new(ast.StringExpr, s.alloc)
 	res^ = {
-		data = parsed[:],
+		data = slice.clone(parsed[:], s.alloc),
 		span = t.span,
 	}
 	ast.init(res)
@@ -337,4 +351,5 @@ is_valid_ident :: proc(s: string) -> bool {
 	}
 
 	return true
+
 }

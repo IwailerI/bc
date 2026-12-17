@@ -29,21 +29,8 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			span: tokenizer.Span,
 		}
 
-		unary_stack: [dynamic]Op
-		defer {
-			if !success {
-				for v in unary_stack {
-					switch op in v.op {
-					case ast.UnaryOp, Pos:
-					case Call: for arg in op {
-								ast.destroy(arg)
-							}
-					case ^ast.Expr: ast.destroy(op)
-					}
-				}
-			}
-			delete(unary_stack)
-		}
+		unary_stack := make([dynamic]Op, s.scratch_alloc)
+		defer delete(unary_stack)
 
 		// parse prefix
 		loop: for {
@@ -92,10 +79,6 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			return {}, false
 		}
 
-		defer if !success {
-			ast.destroy(expr)
-		}
-
 		// parse suffix
 		loop2: for {
 			#partial switch next := peek_token(s) or_break; next.kind {
@@ -121,14 +104,8 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 					continue
 				}
 
-				args: [dynamic]^ast.Expr
-				finished := false
-				defer if !finished {
-					for arg in args {
-						ast.destroy(arg)
-					}
-					delete(args)
-				}
+				args := make([dynamic]^ast.Expr, s.scratch_alloc)
+				defer delete(args)
 
 				append(&args, parse_expr(s) or_return)
 
@@ -139,8 +116,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 
 				r, _ := take_token(s) // )
 
-				append(&unary_stack, Op{Call(args[:]), tokenizer.span_combine(l.span, r.span)})
-				finished = true
+				append(&unary_stack, Op{Call(slice.clone(args[:], s.alloc)), tokenizer.span_combine(l.span, r.span)})
 			case: break loop2
 			}
 		}
@@ -149,7 +125,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			switch op in v.op {
 			case Pos: // noop
 			case ast.UnaryOp:
-				next := new(ast.UnaryOpExpr)
+				next := new(ast.UnaryOpExpr, s.alloc)
 				next^ = {
 					val  = expr,
 					op   = op,
@@ -158,7 +134,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 				ast.init(next)
 				expr = next
 			case Call:
-				next := new(ast.CallExpr)
+				next := new(ast.CallExpr, s.alloc)
 				next^ = {
 					f    = expr,
 					args = op,
@@ -167,7 +143,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 				ast.init(next)
 				expr = next
 			case Index:
-				next := new(ast.BinOpExpr)
+				next := new(ast.BinOpExpr, s.alloc)
 				next^ = {
 					lhs  = expr,
 					rhs  = op,
@@ -224,9 +200,6 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			discard_token(s) // ?
 			// ternary
 			cond := parse_expr(s) or_return
-			defer if !success {
-				ast.destroy(cond)
-			}
 			take_token(s, .COLON) or_return
 
 			should_take_token = false
@@ -289,7 +262,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 		unreachable()
 	}
 
-	collapse_operator :: proc(lhs, rhs: ^ast.Expr, op: Op, reverse: bool) -> ^ast.Expr {
+	collapse_operator :: proc(s: ^ParserState, lhs, rhs: ^ast.Expr, op: Op, reverse: bool) -> ^ast.Expr {
 		lhs := lhs
 		rhs := rhs
 		if reverse {
@@ -297,7 +270,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 		}
 		switch op in op {
 		case TernaryCondition:
-			res := new(ast.ConditionalExpr)
+			res := new(ast.ConditionalExpr, s.alloc)
 			res^ = {
 				cond     = lhs,
 				then_val = op,
@@ -308,7 +281,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 
 			return res
 		case ast.BinOp:
-			res := new(ast.BinOpExpr)
+			res := new(ast.BinOpExpr, s.alloc)
 			res^ = {
 				lhs  = lhs,
 				rhs  = rhs,
@@ -322,20 +295,11 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 		}
 	}
 
-	atoms: [dynamic]^ast.Expr
-	ops: [dynamic]Op
+	atoms := make([dynamic]^ast.Expr, s.scratch_alloc)
+	defer delete(atoms)
 
-	defer {
-		delete(atoms)
-		for op in ops {
-			tc, ok := op.(TernaryCondition)
-			if !ok {
-				continue
-			}
-			ast.destroy(tc)
-		}
-		delete(ops)
-	}
+	ops := make([dynamic]Op, s.scratch_alloc)
+	defer delete(ops)
 
 	append(&atoms, parse_atom(s) or_return)
 	for {
@@ -361,7 +325,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			}
 
 			// collapse this operator
-			atoms[i + 1] = collapse_operator(atoms[i], atoms[i + 1], ops[i], reverse = prec in right_associativity)
+			atoms[i + 1] = collapse_operator(s, atoms[i], atoms[i + 1], ops[i], reverse = prec in right_associativity)
 			atoms[i] = nil
 			ops[i] = nil
 		}

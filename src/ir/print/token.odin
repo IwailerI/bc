@@ -1,7 +1,6 @@
-package print
+package irprint
 
 import "core:fmt"
-import "core:strconv"
 import "core:strings"
 import "src:ir"
 
@@ -32,6 +31,8 @@ PrintableToken :: union {
 	Operator,
 	Int,
 	string,
+	EscapedComment,
+	Comment,
 	ir.Local,
 	ir.Global,
 	ir.Label,
@@ -56,6 +57,12 @@ Operator :: distinct string
 Int :: u64
 
 @(private)
+EscapedComment :: distinct string
+
+@(private)
+Comment :: distinct string
+
+@(private)
 push_tokens :: proc(dst: ^[dynamic]Token, tok: ..PrintableToken) {
 	reserve(dst, len(dst) + len(tok))
 
@@ -65,6 +72,7 @@ push_tokens :: proc(dst: ^[dynamic]Token, tok: ..PrintableToken) {
 		case Whitespace: append(dst, Token{data = strings.clone(string(t)), kind = .NONE})
 		case Punct: append(dst, Token{data = strings.clone(string(t)), kind = .PUNCT})
 		case Keyword: append(dst, Token{data = strings.clone(string(t)), kind = .KEYWORD})
+		case Comment: append(dst, Token{data = strings.clone(string(t)), kind = .COMMENT})
 		case Operator: append(dst, Token{data = strings.clone(string(t)), kind = .OPERATOR})
 		case Int: append(dst, Token{data = fmt.aprintf("%d", t), kind = .INT_LIT})
 		case string: append(dst, Token{data = fmt.aprintf("%q", t), kind = .STRING_LIT})
@@ -78,6 +86,7 @@ push_tokens :: proc(dst: ^[dynamic]Token, tok: ..PrintableToken) {
 				case: append(dst, Token{data = strings.clone("invalid"), kind = .KEYWORD})
 				}
 		case ir.BinOp, ir.UnaryOp: append(dst, Token{data = fmt.aprintf("%s", t), kind = .OPERATOR})
+		case EscapedComment: append(dst, Token{data = fmt.aprintf("%q", t), kind = .COMMENT})
 		case: fmt.panicf("bad token: %w", t)
 		}
 	}
@@ -175,8 +184,9 @@ emit_data :: proc(dst: ^[dynamic]Token, d: ir.DataDef) {
 
 		defer delete(res)
 
-		push_tokens(dst, Whitespace(" "), Punct("("), string(res[:]), Punct(")"))
-
+		if len(res) > 0 {
+			push_tokens(dst, Whitespace(" "), Comment("; "), EscapedComment(res[:]))
+		}
 	}
 
 	push_tokens(dst, Whitespace("\n"))

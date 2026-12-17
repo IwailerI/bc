@@ -23,7 +23,7 @@ traverse :: proc(
 	case ^VarDef:
 		traverse(n.name, data, pre_func, post_func)
 		if n.size != nil {
-			traverse(n.name, data, pre_func, post_func)
+			traverse(n.size, data, pre_func, post_func)
 		}
 		for val in n.vals {
 			switch v in val {

@@ -7,44 +7,23 @@ import "core:debug/trace"
 import "core:fmt"
 import "core:log"
 import "core:math/rand"
-import "core:os"
 import "core:rexcode/isa/x86"
 import "core:slice"
-import "core:strconv"
 import "core:strings"
 import "core:sys/posix"
-import "core:terminal/ansi"
 import "core:testing"
 import "core:time"
+import astprint "src:ast/print"
 
-import "src:ast"
 import "src:ir"
 import irprint "src:ir/print"
 import "src:parser"
-import "src:testutil"
 
 tu_from_source :: proc(t: ^testing.T, src: string) -> ir.TranslationUnit {
-	res, errs := parser.parse(src)
-	for err in errs {
-		log.errorf("parse error: %w", err)
-	}
+	res := parser.must_parse(t, src)
 
-	testing.expect_value(t, len(errs), 0)
-	delete(errs)
-
-	defer {
-		for v in res {
-			ast.destroy(v)
-		}
-		delete(res)
-	}
-
-	log.debug("====== AST ======")
-	for def in res {
-		s := ast.print_schema_to_string(def)
-		log.debug(s)
-		delete(s)
-	}
+	s := astprint.to_string(..res)
+	log.debugf("====== AST ======\n%s", s)
 
 	return ir.new_from_ast(res)
 }
