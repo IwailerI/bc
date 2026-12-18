@@ -554,19 +554,7 @@ compile_rvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 						ast.init(
 							&ast.UnaryOpExpr {
 								op = .DEREF,
-								val = ast.init(
-									&ast.BinOpExpr {
-										op = .ADD,
-										lhs = data.lhs,
-										rhs = ast.init(
-											&ast.BinOpExpr {
-												op = .MUL,
-												lhs = data.rhs,
-												rhs = ast.init(&ast.IntExpr{value = 8}),
-											},
-										),
-									},
-								),
+								val = ast.init(&ast.BinOpExpr{op = .ADD, lhs = data.lhs, rhs = data.rhs}),
 							},
 						),
 					)
@@ -718,19 +706,7 @@ compile_lvalue :: proc(s: ^FuncState, expr: ^ast.Expr) -> Local {
 						ast.init(
 							&ast.UnaryOpExpr {
 								op = .DEREF,
-								val = ast.init(
-									&ast.BinOpExpr {
-										op = .ADD,
-										lhs = data.lhs,
-										rhs = ast.init(
-											&ast.BinOpExpr {
-												op = .MUL,
-												lhs = data.rhs,
-												rhs = ast.init(&ast.IntExpr{value = 8}),
-											},
-										),
-									},
-								),
+								val = ast.init(&ast.BinOpExpr{op = .ADD, lhs = data.lhs, rhs = data.rhs}),
 							},
 						),
 					)

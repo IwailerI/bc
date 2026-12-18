@@ -27,7 +27,7 @@ emit_mov_to_stack :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: StackSlot
 				x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 			}
 	case ir.Global:
-		emit_mov_r64_global(s, .RAX, val)
+		emit_mov_r64_global(s, .RAX, val, real_address = false)
 		x86.emit_mov(&s.instr_buf, stack_slot_mem(s, dst), x86.GPR64.RAX)
 	}
 }
@@ -39,7 +39,7 @@ emit_mov_to_gpr :: proc(s: ^FuncCompilerState, val: ir.Operand, dst: x86.GPR64) 
 			case x86.GPR64: x86.emit_mov(&s.instr_buf, dst, val)
 			case StackSlot: x86.emit_mov(&s.instr_buf, dst, stack_slot_mem(s, val))
 			}
-	case ir.Global: emit_mov_r64_global(s, dst, val)
+	case ir.Global: emit_mov_r64_global(s, dst, val, real_address = false)
 	}
 }
 
@@ -58,15 +58,6 @@ emit_mov_slots :: proc(s: ^FuncCompilerState, dst, src: Slot) {
 			case: panic("bad dst")
 			}
 	case: panic("bad src")
-	}
-}
-
-emit_lea_to_slot :: proc(s: ^FuncCompilerState, dst: Slot, src: StackSlot) {
-	switch dst in dst {
-	case x86.GPR64: x86.emit_lea_r64_m(&s.instr_buf, dst, stack_slot_mem(s, src).mem)
-	case StackSlot:
-		x86.emit_lea_r64_m(&s.instr_buf, .RAX, stack_slot_mem(s, src).mem)
-		x86.emit_mov_m64_r64(&s.instr_buf, stack_slot_mem(s, dst), .RAX)
 	}
 }
 

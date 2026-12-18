@@ -152,6 +152,10 @@ emit_func_prologue :: proc(s: ^FuncCompilerState) {
 		}
 		emit_mov_to_stack(s, ir.Word(0), slot)
 	}
+
+	x86.emit_nop(&s.instr_buf)
+	x86.emit_nop(&s.instr_buf)
+	x86.emit_nop(&s.instr_buf)
 }
 
 emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
@@ -232,6 +236,10 @@ emit_op_call :: proc(s: ^FuncCompilerState, c: ir.Call) {
 }
 
 emit_ret :: proc(s: ^FuncCompilerState, v: ir.Operand) {
+	x86.emit_nop(&s.instr_buf)
+	x86.emit_nop(&s.instr_buf)
+	x86.emit_nop(&s.instr_buf)
+
 	if v != nil {
 		emit_mov_to_gpr(s, v, .RAX)
 	}

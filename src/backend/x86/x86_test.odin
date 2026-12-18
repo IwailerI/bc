@@ -14,6 +14,7 @@ import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import astprint "src:ast/print"
+import stdlib "src:std/lib"
 
 import "src:ir"
 import irprint "src:ir/print"
@@ -722,6 +723,7 @@ test_sum_loop_unrolled :: proc(t: ^testing.T) {
 	run_exec_test1(t, sum, SRC, {{transmute(i64)(&buf)}})
 }
 
+// TODO(anpir): debugging this
 @(test)
 test_index :: proc(t: ^testing.T) {
 	SRC :: ```
@@ -730,8 +732,8 @@ test_index :: proc(t: ^testing.T) {
 		}
 	```
 
-	judge :: proc "c" (data, idx: i64) -> i64 {
-		data := transmute([^]i64)data
+	judge :: proc "c" (data: i64, idx: i64) -> i64 {
+		data := stdlib.get([^]i64, data)
 		return data[idx]
 	}
 

@@ -1,8 +1,8 @@
 package gen
 
+import "base:runtime"
 import "core:fmt"
 import "core:io"
-import "core:mem"
 import "core:os"
 import "core:rexcode/isa/x86"
 import "core:slice"
@@ -226,11 +226,7 @@ is_possible :: proc(c: Constraint, lhs, rhs: OperandType, dst: DstType) -> (ok: 
 }
 
 compile_instr :: proc(w: io.Writer, dst: DstType, lhs, rhs: OperandType, i: Instr) {
-	a: mem.Dynamic_Arena
-	mem.dynamic_arena_init(&a)
-	defer mem.dynamic_arena_destroy(&a)
-
-	context.temp_allocator = mem.dynamic_arena_allocator(&a)
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 
 	{
 		context.allocator = context.temp_allocator

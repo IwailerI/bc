@@ -2,6 +2,7 @@
 package ir
 
 import "src:ir"
+import stdlib "src:std/lib"
 
 StringTable :: struct {
 	data:    map[string]Global,
@@ -25,7 +26,7 @@ string_table_destroy :: proc(st: StringTable) {
 }
 
 @(private = "file")
-EOF :: 4
+EOF :: stdlib.EOF
 
 string_table_get :: proc(st: ^StringTable, s: string) -> Global {
 	b := make([dynamic]byte, round_up(len(s) + 2, 8))
