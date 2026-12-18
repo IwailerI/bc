@@ -1,0 +1,307 @@
+-------------------- TEST local_pointer -------------------- 
+--- SOURCE
+main() {
+    extrn read_int, printf;
+    auto num, x, ptr;
+    num = read_int();
+
+    /* read through local pointer */
+    ptr = &num;
+    printf("read=%d ", *ptr);
+
+    /* write through local pointer */
+    ptr = &x;
+    *ptr = num;
+    printf("write=%d*n", x);
+}
+--- JUDGE
+package judge
+import "core:fmt"
+import "testlib:input"
+main :: proc() {
+    input.words()
+    x := input.read_int()
+    fmt.printfln("read=%d write=%d", x, x)
+}
+--- CASE 0 ---
+--- STDIN
+0
+--- CASE -12345 ---
+--- STDIN
+-12345
+--- CASE 100 ---
+--- STDIN
+1000
+--- CASE 10000000000 ---
+--- STDIN
+10000000000
+--- CASE -10000000000 ---
+--- STDIN
+-10000000000
+--------------
+
+-------------------- TEST global_pointer -------------------- 
+--- SOURCE
+global;
+
+main() {
+    extrn global, read_int, printf;
+    auto num, x, ptr;
+
+    ptr = &global;
+    num = read_int();
+
+    /* write through global pointer */
+    *ptr = num;
+    printf("write=%d ", global);
+
+    /* read through local pointer */
+    x = *ptr;
+    printf("read=%d*n", x);
+}
+--- JUDGE
+package judge
+import "core:fmt"
+import "testlib:input"
+main :: proc() {
+    input.words()
+    x := input.read_int()
+    fmt.printfln("write=%d read=%d", x, x)
+}
+--- CASE 0 ---
+--- STDIN
+0
+--- CASE -12345 ---
+--- STDIN
+-12345
+--- CASE 100 ---
+--- STDIN
+1000
+--- CASE 10000000000 ---
+--- STDIN
+10000000000
+--- CASE -10000000000 ---
+--- STDIN
+-10000000000
+--------------
+
+-------------------- TEST global_array_access WSTOKENS -------------------- 
+Input format:
+n
+t i[ v]
+t i[ v]
+... (n lines)
+
+n - number of queries, 1 <= n 
+t - type of queries, 1=read, 2=write
+i - index, 0 <= i < 100
+v - value to write (only for t=2 queries), |v|<=100
+
+Output format: whitespace seperated integers, one for each t=1 query.
+--- SOURCE
+arr [100];
+main() {
+    extrn printf, read_int, arr;
+    auto n;
+    n = read_int();
+    while (n--) {
+        auto t, idx, val;
+        t = read_int();
+        idx = read_int();
+        if (t == 1) {
+            printf("%d*n", arr[idx]);
+        } else {
+            val = read_int();
+            arr[idx] = val;
+        }
+    }
+}
+--- JUDGE
+package judge
+import "testlib:input"
+import "core:fmt"
+arr: [100]int
+main :: proc() {
+    input.words()
+    n := input.read_int()
+    for _ in 0..<n {
+        t := input.read_int()
+        idx := input.read_int()
+        switch t {
+            case 1:
+                fmt.println(arr[idx], flush=false)
+            case 2:
+                val := input.read_int()
+                arr[idx] = val
+            case: unreachable()
+        }
+    }
+    fmt.print(flush=true)
+}
+--- CASE 1 ---
+--- STDIN
+5
+1 0
+2 0 10
+1 0
+2 1 20
+1 1
+--- CASE 2 ---
+--- STDIN
+8
+2 5 15
+2 10 25
+2 20 35
+1 5
+1 10
+1 20
+1 0
+1 99
+--- CASE 3 ---
+--- STDIN
+7
+2 3 10
+1 3
+2 3 50
+1 3
+2 3 -20
+1 3
+1 4
+--- CASE 4 ---
+--- STDIN
+8
+2 0 -100
+2 99 100
+1 0
+1 99
+2 50 -100
+1 50
+2 1 100
+1 1
+--- CASE 5 ---
+--- STDIN
+12
+1 7
+2 7 42
+1 7
+2 8 -15
+1 8
+2 7 0
+1 7
+2 99 100
+1 99
+2 0 -100
+1 0
+1 50
+--------------
+
+-------------------- TEST local_array_access WSTOKENS -------------------- 
+Input format:
+n
+t i[ v]
+t i[ v]
+... (n lines)
+
+n - number of queries, 1 <= n 
+t - type of queries, 1=read, 2=write
+i - index, 0 <= i < 100
+v - value to write (only for t=2 queries), |v|<=100
+
+Output format: whitespace seperated integers, one for each t=1 query.
+--- SOURCE
+main() {
+    extrn printf, read_int;
+    auto n;
+    auto arr 100;
+    n = read_int();
+    while (n--) {
+        auto t, idx, val;
+        t = read_int();
+        idx = read_int();
+        if (t == 1) {
+            printf("%d*n", arr[idx]);
+        } else {
+            val = read_int();
+            arr[idx] = val;
+        }
+    }
+}
+--- JUDGE
+package judge
+import "testlib:input"
+import "core:fmt"
+main :: proc() {
+    arr: [100]int
+    input.words()
+    n := input.read_int()
+    for _ in 0..<n {
+        t := input.read_int()
+        idx := input.read_int()
+        switch t {
+            case 1:
+                fmt.println(arr[idx], flush=false)
+            case 2:
+                val := input.read_int()
+                arr[idx] = val
+            case: unreachable()
+        }
+    }
+    fmt.print(flush=true)
+}
+--- CASE 1 ---
+--- STDIN
+5
+1 0
+2 0 10
+1 0
+2 1 20
+1 1
+--- CASE 2 ---
+--- STDIN
+8
+2 5 15
+2 10 25
+2 20 35
+1 5
+1 10
+1 20
+1 0
+1 99
+--- CASE 3 ---
+--- STDIN
+7
+2 3 10
+1 3
+2 3 50
+1 3
+2 3 -20
+1 3
+1 4
+--- CASE 4 ---
+--- STDIN
+8
+2 0 -100
+2 99 100
+1 0
+1 99
+2 50 -100
+1 50
+2 1 100
+1 1
+--- CASE 5 ---
+--- STDIN
+12
+1 7
+2 7 42
+1 7
+2 8 -15
+1 8
+2 7 0
+1 7
+2 99 100
+1 99
+2 0 -100
+1 0
+1 50
+--------------
+
