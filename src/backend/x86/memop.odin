@@ -80,7 +80,6 @@ emit_op_load :: proc(s: ^FuncCompilerState, addr: ir.Operand, dst: ir.Local) {
 }
 
 emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
-	defer x86.emit_nop_r64(&s.instr_buf, .RAX)
 	RichOperand :: union {
 		u64,
 		i32,
@@ -187,7 +186,7 @@ emit_op_store :: proc(s: ^FuncCompilerState, addr, val: ir.Operand) {
 			x86.emit_mov(&s.instr_buf, dst, x86.GPR64.RDX)
 
 		case x86.GPR64: // *reg = reg
-				x86.emit_mov(&s.instr_buf, dst, val)
+				x86.emit_mov_m64_r64(&s.instr_buf, dst, val)
 
 		case StackSlot:
 			// *reg = stack_slot
