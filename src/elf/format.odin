@@ -1,8 +1,6 @@
 package elf
 
 import "base:intrinsics"
-import "base:runtime"
-import "core:log"
 import "core:slice"
 
 format :: proc(f: File) -> []byte {

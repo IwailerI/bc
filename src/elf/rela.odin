@@ -1,5 +1,6 @@
 package elf
 
+import "core:fmt"
 import "core:math/bits"
 
 RelaType :: enum u32 {
@@ -10,7 +11,15 @@ RelaType :: enum u32 {
 	ABS32 = 10,
 	ABS32S = 11,
 	GOTPCRELX = 41,
+
+	// Greatest botch known to humankind.
+	// Same as ABS64, but ignores addend and divides resulting address by 8.
+	// Addend must be set to ABS64_MAGIC.
+	CUSTOM_ABS64_DIV8 = 60,
 }
+
+// When using RelaType.CUSTOM_ABS64_DIV8, addend must be set to this value. do_rela will panic without it.
+ABS64_DIV8_MAGIC: i64 : -873588264824545824
 
 @(private)
 valid_rela_types: bit_set[int(min(RelaType)) ..= int(max(RelaType));u64]
@@ -52,18 +61,20 @@ RelaData :: struct {
 		GOT_S,
 		A,
 		P,
+		DIV8,
 	}],
 }
 
 @(private, rodata)
 rela_data := #sparse[RelaType]RelaData {
-	.NONE       = {},
-	.ABS64      = {.U64, {.S, .A}},
-	.PC_REL32   = {.I32, {.S, .A, .P}},
-	.PC_REL_PLT = {.I32, {.S, .A, .P}}, // statically resolved same as PC_REL32
-	.ABS32      = {.U32, {.S, .A}},
-	.ABS32S     = {.I32, {.S, .A}},
-	.GOTPCRELX  = {.I32, {.GOT_S, .A, .P}},
+	.NONE              = {},
+	.ABS64             = {.U64, {.S, .A}},
+	.CUSTOM_ABS64_DIV8 = {.U64, {.S, .DIV8}},
+	.PC_REL32          = {.I32, {.S, .A, .P}},
+	.PC_REL_PLT        = {.I32, {.S, .A, .P}}, // statically resolved same as PC_REL32
+	.ABS32             = {.U32, {.S, .A}},
+	.ABS32S            = {.I32, {.S, .A}},
+	.GOTPCRELX         = {.I32, {.GOT_S, .A, .P}},
 }
 
 @(private, rodata)
@@ -84,6 +95,8 @@ rela_requires_got :: proc(t: RelaType) -> bool {
 do_rela :: proc(r: Rela64, dst: [^]byte, s, p, got_s: i64) {
 	assert(is_valid_rela_type(r.type))
 
+	assert(r.type != .CUSTOM_ABS64_DIV8 || r.addend == ABS64_DIV8_MAGIC)
+
 	add :: proc(#any_int a: i128, #any_int b: i128) -> i128 {
 		res, overflow := bits.overflowing_add(a, b)
 		assert(!overflow)
@@ -98,6 +111,12 @@ do_rela :: proc(r: Rela64, dst: [^]byte, s, p, got_s: i64) {
 	if .GOT_S in data.ops { res = add(res, got_s) }
 	if .A in data.ops { res = add(res, a) }
 	if .P in data.ops { res = add(res, -p) }
+
+	if .DIV8 in data.ops {
+		// Is this scuffed? Yes. Do i know of better solution? No.
+		fmt.assertf(res % 8 == 0, "rela: %w: cannot store address %x, not divisible by 8", r, res)
+		res = res / 8
+	}
 
 	sdata := rela_size_data[data.size]
 

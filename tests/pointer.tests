@@ -85,6 +85,44 @@ main :: proc() {
 -10000000000
 --------------
 
+-------------------- TEST simple_global_array_access WSTOKENS -------------------- 
+simple global array access
+read index + value, write it to global array, read it from global array
+--- SOURCE
+arr [100];
+main() {
+    extrn printf, read_int, arr;
+    auto i, v, out;
+    i = read_int();
+    v = read_int();
+    arr[i] = v;
+    out = arr[i];
+    printf("%d*n", out);
+}
+--- JUDGE
+package judge
+import "testlib:input"
+import "core:fmt"
+main :: proc() {
+    input.words()
+    _ = input.read_int()
+    v := input.read_int()
+    fmt.println(v)
+}
+--- CASE 1 ---
+--- STDIN
+1 2
+--- CASE 2 ---
+--- STDIN
+3 1235
+--- CASE 3 ---
+--- STDIN
+0 1233463
+--- CASE 4 ---
+--- STDIN
+99 1235236
+--------------
+
 -------------------- TEST global_array_access WSTOKENS -------------------- 
 Input format:
 n
