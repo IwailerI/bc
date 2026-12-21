@@ -29,33 +29,55 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			span: tokenizer.Span,
 		}
 
-		unary_stack := make([dynamic]Op, s.scratch_alloc)
-		defer delete(unary_stack)
+		// higher = tighter binding
+		unop_prec :: proc(o: Op) -> int {
+			switch o in o.op {
+			case ast.UnaryOp: switch o {
+					case .DEREF: return 0
+					case .REF: return -1
+					case .NEG: return -2
+					case .NOT: return -3
+					case .PRE_INC: return -4
+					case .PRE_DEC: return -4
+					case .POST_INC: return -5
+					case .POST_DEC: return -5
+					}
+			case Pos: return -2 // same as neg
+			case Call: return 101
+			case ^ast.Expr: return 102
+			}
+
+			unreachable()
+		}
+
+		// last elem = first eligible to combine
+		prefix_ops := make([dynamic]Op, s.scratch_alloc)
+		defer delete(prefix_ops)
 
 		// parse prefix
 		loop: for {
 			#partial switch next := peek_token(s) or_return; next.kind {
 			case .INC:
-				append(&unary_stack, Op{ast.UnaryOp.PRE_INC, next.span})
+				append(&prefix_ops, Op{ast.UnaryOp.PRE_INC, next.span})
 				discard_token(s)
 			case .DEC:
-				append(&unary_stack, Op{ast.UnaryOp.PRE_DEC, next.span})
+				append(&prefix_ops, Op{ast.UnaryOp.PRE_DEC, next.span})
 				discard_token(s)
 			case .NOT:
-				append(&unary_stack, Op{ast.UnaryOp.NOT, next.span})
+				append(&prefix_ops, Op{ast.UnaryOp.NOT, next.span})
 				discard_token(s)
 			case .MUL:
-				append(&unary_stack, Op{ast.UnaryOp.DEREF, next.span})
+				append(&prefix_ops, Op{ast.UnaryOp.DEREF, next.span})
 				discard_token(s)
 			case .AND:
-				append(&unary_stack, Op{ast.UnaryOp.REF, next.span})
+				append(&prefix_ops, Op{ast.UnaryOp.REF, next.span})
 				discard_token(s)
 			case .SUB:
-				append(&unary_stack, Op{ast.UnaryOp.NEG, next.span})
+				append(&prefix_ops, Op{ast.UnaryOp.NEG, next.span})
 				discard_token(s)
 			case .ADD:
 				// not standard
-				append(&unary_stack, Op{Pos{}, next.span})
+				append(&prefix_ops, Op{Pos{}, next.span})
 				discard_token(s)
 			case: break loop
 			}
@@ -79,28 +101,32 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			return {}, false
 		}
 
+		// first elem = first eligible to combine
+		suffix_ops := make([dynamic]Op, s.scratch_alloc)
+		defer delete(suffix_ops)
+
 		// parse suffix
 		loop2: for {
 			#partial switch next := peek_token(s) or_break; next.kind {
 			case .INC:
-				append(&unary_stack, Op{ast.UnaryOp.POST_INC, next.span})
+				append(&suffix_ops, Op{ast.UnaryOp.POST_INC, next.span})
 				discard_token(s)
 			case .DEC:
-				append(&unary_stack, Op{ast.UnaryOp.POST_DEC, next.span})
+				append(&suffix_ops, Op{ast.UnaryOp.POST_DEC, next.span})
 				discard_token(s)
 			case .BRACKET_L:
 				// index
 				l, _ := take_token(s) // [
 				expr := parse_expr(s) or_return
 				r := take_token(s, .BRACKET_R) or_return
-				append(&unary_stack, Op{expr, tokenizer.span_combine(l.span, r.span)})
+				append(&suffix_ops, Op{expr, tokenizer.span_combine(l.span, r.span)})
 			case .PAREN_L:
 				// function call
 				l, _ := take_token(s) // (
 				if next_is(s, .PAREN_R) {
 					// ( )
 					r, _ := take_token(s) // )
-					append(&unary_stack, Op{Call(nil), tokenizer.span_combine(l.span, r.span)})
+					append(&suffix_ops, Op{Call(nil), tokenizer.span_combine(l.span, r.span)})
 					continue
 				}
 
@@ -116,14 +142,15 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 
 				r, _ := take_token(s) // )
 
-				append(&unary_stack, Op{Call(slice.clone(args[:], s.alloc)), tokenizer.span_combine(l.span, r.span)})
+				append(&suffix_ops, Op{Call(slice.clone(args[:], s.alloc)), tokenizer.span_combine(l.span, r.span)})
 			case: break loop2
 			}
 		}
 
-		#reverse for v in unary_stack {
+		add_op :: proc(s: ^ParserState, expr: ^ast.Expr, v: Op) -> ^ast.Expr {
 			switch op in v.op {
 			case Pos: // noop
+					return expr
 			case ast.UnaryOp:
 				next := new(ast.UnaryOpExpr, s.alloc)
 				next^ = {
@@ -132,7 +159,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 					span = tokenizer.span_combine(expr.span, v.span),
 				}
 				ast.init(next)
-				expr = next
+				return next
 			case Call:
 				next := new(ast.CallExpr, s.alloc)
 				next^ = {
@@ -141,7 +168,7 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 					span = tokenizer.span_combine(expr.span, v.span),
 				}
 				ast.init(next)
-				expr = next
+				return next
 			case Index:
 				next := new(ast.BinOpExpr, s.alloc)
 				next^ = {
@@ -151,9 +178,33 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 					span = tokenizer.span_combine(expr.span, v.span),
 				}
 				ast.init(next)
-				expr = next
+				return next
 			}
 
+			unreachable()
+		}
+
+		slice.reverse(suffix_ops[:])
+		for len(prefix_ops) > 0 && len(suffix_ops) > 0 {
+			pp := unop_prec(prefix_ops[len(prefix_ops) - 1])
+			sp := unop_prec(suffix_ops[len(suffix_ops) - 1])
+
+			val: Op
+			if pp > sp {
+				val = pop(&prefix_ops)
+			} else {
+				val = pop(&suffix_ops)
+			}
+
+			expr = add_op(s, expr, val)
+		}
+
+		#reverse for v in prefix_ops {
+			expr = add_op(s, expr, v)
+		}
+
+		#reverse for v in suffix_ops {
+			expr = add_op(s, expr, v)
 		}
 
 		return expr, true

@@ -121,9 +121,13 @@ compute_state :: proc(node: ^ast.Node, dst: ^[dynamic]Error) {
 		case ^ast.BinOpExpr: if n.op == .INDEX {
 					n.state |= {.LVALUE}
 				}
-		case ^ast.UnaryOpExpr: if n.op == .DEREF {
-					n.state |= {.LVALUE}
-				}
+		case ^ast.UnaryOpExpr:
+			@(static, rodata)
+			LVAL_OPS := bit_set[ast.UnaryOp]{.DEREF, .PRE_INC, .PRE_DEC}
+
+			if n.op in LVAL_OPS {
+				n.state |= {.LVALUE}
+			}
 		}
 	}
 	ast.traverse(node, &data, nil, f)

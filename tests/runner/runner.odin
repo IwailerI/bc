@@ -564,7 +564,7 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 	r := new_clone(
 		TestSuiteRunner {
 			name = name,
-			path = path,
+			path = filepath.dir(path),
 			global_arena = global_arena_alloc,
 			compiler_bin = CONFIG.compiler,
 			logger = context.logger,

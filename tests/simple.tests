@@ -359,7 +359,7 @@ loop :
             return;
         putchar(c);
     }
-    x = *adx++;
+    x = *(adx++);
     switch c = char(fmt,i++) {
 
     case 'd': /* decimal */
@@ -513,3 +513,20 @@ main :: proc() {
 --- STDIN
 5
 --------------
+
+
+-------------------- TEST array_increment --------------------
+--- SOURCE
+arr[100];
+main() {
+    (++(arr[1]))++;
+    ++ ++ ++ ++(arr[1]);
+
+    extrn printf;
+    printf("%d*n", arr[1]);
+}
+--- CASE 0 ---
+--- STDOUT
+6
+--------------
+
