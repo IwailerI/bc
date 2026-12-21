@@ -2,7 +2,6 @@ package x86
 
 import "core:container/queue"
 import "core:fmt"
-import "core:log"
 import "core:rexcode/isa/x86"
 import "core:slice"
 

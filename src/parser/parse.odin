@@ -6,9 +6,10 @@ import "core:slice"
 import "core:strings"
 
 import "src:ast"
+import stdlib "src:std/lib"
 import "src:tokenizer"
 
-EOF :: 4 // ASCII EOT
+EOF :: stdlib.EOF
 
 parse :: proc(src: string, alloc: mem.Allocator) -> (result: []^ast.Def, errors: []ParseError) {
 	drop_comments :: proc(it: rawptr) -> (tokenizer.Token, bool) {

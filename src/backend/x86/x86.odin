@@ -102,7 +102,7 @@ compile_entrypoint :: proc(s: ^CompilerState) {
 
 	if argv_id > 0 {
 		// RBP = &argv
-		emit_mov_r64_global(s, .RBP, argv_id)
+		emit_mov_r64_global(s, .RBP, argv_id, real_address = true)
 
 		too_many_args := isa.label_forward(&s.label_buf)
 

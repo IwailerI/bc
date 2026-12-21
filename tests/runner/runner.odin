@@ -18,30 +18,44 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:sync"
+import "core:text/regex"
 import "core:thread"
 import "core:time"
 
 CONFIG: struct {
+	verbose:  bool `usage:"if true, print debug logs"`,
 	temp_dir: string `usage:"if set, temporary files will be written there and directory will not be deleted"`,
 	threads:  uint `usage:"number of threads to use when running tests"`,
 	compiler: string `usage:"path to compiler binary to test" args:"required"`,
 	testlib:  string `usage:"path to the testlib collection for the judge, flag is not passed if this path is empty"`,
+	run:      string `usage:"regex of tests to run, 'suite/test/case' or 'suite/test' or 'test'"`,
 	overflow: [dynamic]string `usage:"filenames of test suites to run"`,
 }
 
 main :: proc() {
-	when ODIN_DEBUG {
-		context.assertion_failure_proc = trace.assertion_failure_proc
-	}
+	CONFIG.threads = 8
 
 	ok: bool
 	main_block: {
-		CONFIG.threads = 4
+		context.assertion_failure_proc = trace.assertion_failure_proc
+
 		flags.parse_or_exit(&CONFIG, os.args)
 
-		console_logger := log.create_console_logger(.Debug when ODIN_DEBUG else .Info)
+		when ODIN_DEBUG {
+			tracking_alloc: trace.Tracking_Allocator
+			trace.tracking_allocator_init(&tracking_alloc, context.allocator)
+			defer {
+				trace.tracking_allocator_print_results(&tracking_alloc)
+				trace.tracking_allocator_destroy(&tracking_alloc)
+			}
+			context.allocator = trace.tracking_allocator(&tracking_alloc)
+		}
+
+		console_logger := log.create_console_logger(.Debug if CONFIG.verbose else .Info)
 		context.logger = console_logger
 		defer log.destroy_console_logger(console_logger)
+
+		parse_test_regex(CONFIG.run)
 
 		if len(CONFIG.overflow) == 0 {
 			log.warn("no tests to run")
@@ -59,6 +73,7 @@ main :: proc() {
 			joined: string
 			joined, err = filepath.join(
 				{tmpdir, fmt.tprintf("testrunner.%s", rand_text(allocator = context.temp_allocator))},
+				allocator = global_static_arena,
 			)
 			if err != nil {
 				log.panicf("join temp dir: %v", err)
@@ -80,13 +95,93 @@ main :: proc() {
 		ok = true
 		for fname in CONFIG.overflow {
 			free_all(context.temp_allocator)
-			ok = ok && run_test_suite(fname)
+			res := run_test_suite(fname)
+			ok = ok && res
 		}
 
+		failures := global_failed_tests.data[:]
+		ok = ok && len(failures) == 0
+
+		if ok {
+			log.info("All tests passed.")
+			break main_block
+		}
+
+		slice.sort(failures)
+
+		sb: strings.Builder
+		defer strings.builder_destroy(&sb)
+
+		strings.write_string(&sb, "Test failures:\n")
+		for fail in failures {
+			fmt.sbprintfln(&sb, " - %s", fail)
+		}
+
+		log.error(strings.to_string(sb))
 	}
+
 	if !ok {
 		os.exit(1)
 	}
+}
+
+global_failed_tests: struct {
+	data: [dynamic; 1024]string,
+	mu:   sync.Mutex,
+}
+
+register_test_failure :: proc(name: string) {
+	name := strings.clone(name, global_static_arena)
+
+	sync.guard(&global_failed_tests.mu)
+
+	n := append(&global_failed_tests.data, name)
+	if n < 1 {
+		fmt.panicf("failed to register failed test %q: over %d failures", name, cap(global_failed_tests.data))
+	}
+}
+
+test_regex: [3]regex.Regular_Expression
+
+parse_test_regex :: proc(s: string) {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+
+	parts := strings.split_n(s, "/", 3, context.temp_allocator)
+
+	src_strings: [3]string
+
+	switch len(parts) {
+	case 1: // */test/*
+			src_strings[1] = parts[0]
+	case 2: // suite/test/*
+			copy(src_strings[:2], parts)
+	case 3: // suite/test/case
+			copy(src_strings[:], parts)
+	case: unreachable()
+	}
+
+	for p, idx in src_strings {
+		res, err := regex.create(p, {.Case_Insensitive, .No_Capture}, global_static_arena)
+		if err != nil {
+			fmt.panicf("compile -run pattern %q: %w", p, err)
+		}
+		test_regex[idx] = res
+	}
+}
+
+should_run_test :: proc(s: string) -> bool {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+
+	parts := strings.split_n(s, "/", 3, context.temp_allocator)
+
+	for part, idx in parts {
+		_, ok := regex.match(test_regex[idx], part, context.temp_allocator, context.temp_allocator)
+		if !ok {
+			return false
+		}
+	}
+
+	return true
 }
 
 ExecFailure :: struct {
@@ -148,10 +243,6 @@ read_to_dynamic_array :: proc(dst: ^[dynamic]byte, f: ^os.File) -> os.Error {
 }
 
 NO_ENV :: []string{"NOENV=1"}
-
-debug :: proc(v: any, e := #caller_expression(v), l := #caller_location) {
-	log.debugf("%s = %w", e, v, location = l)
-}
 
 // process_run is a thread-safe wrapper for os.process_run or os.process_start.
 process_run :: proc(
@@ -386,16 +477,6 @@ make_test_logger :: proc(
 		nil
 }
 
-AtomicArray :: struct {
-	data: []string,
-	size: int,
-}
-
-atomic_write :: proc(a: ^AtomicArray, s: string) {
-	idx := sync.atomic_add_explicit(&a.size, 1, .Relaxed)
-	a.data[idx] = s
-}
-
 TaskCounter :: struct {
 	cond: sync.Cond,
 	mu:   sync.Mutex,
@@ -444,8 +525,8 @@ TestSuiteRunner :: struct {
 	suite:             Suite,
 	pool:              thread.Pool,
 	logger:            log.Logger,
-	failures:          AtomicArray,
 	outstanding_tasks: TaskCounter,
+	failed:            bool,
 }
 
 run_test_suite :: proc(path: string) -> (ok: bool) {
@@ -459,6 +540,14 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 	}
 
 	name := cut_last_suffix(filepath.base(path), '.')
+
+	if !should_run_test(name) {
+		return true
+	}
+
+	defer if !ok {
+		register_test_failure(name)
+	}
 
 	global_arena: vmem.Arena
 	if err := vmem.arena_init_growing(&global_arena); err != nil {
@@ -517,8 +606,6 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 		total += max(len(test.cases), 1)
 	}
 
-	r.failures.data = make([]string, total, allocator = r.global_arena)
-
 	thread.pool_init(&r.pool, runtime.heap_allocator(), int(CONFIG.threads))
 	defer thread.pool_destroy(&r.pool)
 
@@ -533,10 +620,10 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 				test := r.suite[t.user_index]
 
 				if setup_ok := run_test(r, r.suite[t.user_index]); !setup_ok {
-					joined := strings.concatenate({r.name, "/", test.name}, allocator = r.global_arena)
-					atomic_write(&r.failures, joined)
+					joined := strings.concatenate({r.name, "/", test.name}, allocator = context.temp_allocator)
+					register_test_failure(joined)
+					sync.atomic_store_explicit(&r.failed, true, .Relaxed)
 				}
-
 			}, r, idx)
 	}
 
@@ -544,22 +631,7 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 
 	thread.pool_finish(&r.pool)
 
-	failures := r.failures.data[:r.failures.size]
-	slice.sort(failures)
-
-	if len(failures) > 0 {
-		sb: strings.Builder
-		defer strings.builder_destroy(&sb)
-
-		fmt.sbprintfln(&sb, "Failed tests (%d):", len(failures))
-		for failure in failures {
-			fmt.sbprintfln(&sb, " - %s", failure)
-		}
-
-		log.error(strings.to_string(sb))
-	}
-
-	return len(failures) == 0
+	return !r.failed
 }
 
 fileref_file :: proc(
@@ -610,7 +682,11 @@ fileref_data :: proc(r: ^TestSuiteRunner, ref: FileRef, allocator: mem.Allocator
 run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 	context.logger = make_test_logger(test.name, underlying = r.logger, alloc = r.global_arena)
 
-	log.infof("running test; cases=%d flags=%v", len(test.cases), test.flags)
+	if fullname := strings.join({r.name, test.name}, "/", context.temp_allocator); !should_run_test(fullname) {
+		return true
+	}
+
+	log.debugf("running test; cases=%d flags=%v", len(test.cases), test.flags)
 
 	defer free_all(context.temp_allocator)
 
@@ -674,7 +750,7 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 			sb: strings.Builder
 			defer strings.builder_destroy(&sb)
 			escape_multiline(&sb, output[:])
-			log.infof("Judge compilation output:\n%s", strings.to_string(sb))
+			log.debugf("Judge compilation output:\n%s", strings.to_string(sb))
 		}
 
 		if comp_err != nil {
@@ -712,7 +788,7 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 			sb: strings.Builder
 			defer strings.builder_destroy(&sb)
 			escape_multiline(&sb, output[:])
-			log.infof("Compilation stdout:\n%s", strings.to_string(sb))
+			log.debugf("Compilation stdout:\n%s", strings.to_string(sb))
 		}
 
 		if comp_err != nil && .COMPFAIL not_in test.flags {
@@ -749,9 +825,9 @@ run_test :: proc(r: ^TestSuiteRunner, test: Test) -> (setup_ok: bool) {
 				if ok := run_test_case(ctx, testcase); !ok {
 					joined := strings.concatenate(
 						{ctx.runner.name, "/", ctx.test.name, "/", testcase.name},
-						allocator = ctx.global_arena,
+						allocator = context.temp_allocator,
 					)
-					atomic_write(&ctx.failures, joined)
+					register_test_failure(joined)
 				}
 			}, ctx, idx)
 	}
@@ -830,7 +906,12 @@ run_test_case :: proc(ctx: ^TestCaseExecContext, tc: TestCase) -> (test_success:
 	defer free_all(context.temp_allocator)
 	context.logger = make_test_logger(tc.name, underlying = ctx.test_logger, alloc = ctx.global_arena)
 
-	log.infof("running test case; judge=%v stdin=%v stdout=%v", ctx.judge_path != "", tc.stdin != {}, tc.stdout != {})
+	if fullname := strings.join({ctx.name, ctx.test.name, tc.name}, "/", context.temp_allocator);
+	   !should_run_test(fullname) {
+		return true
+	}
+
+	log.debugf("running test case; judge=%v stdin=%v stdout=%v", ctx.judge_path != "", tc.stdin != {}, tc.stdout != {})
 
 	sb: strings.Builder
 	defer strings.builder_destroy(&sb)
@@ -844,7 +925,7 @@ run_test_case :: proc(ctx: ^TestCaseExecContext, tc: TestCase) -> (test_success:
 		}
 
 		escape_multiline(sb, buf)
-		log.infof("%s stderr:\n%s", what, strings.to_string(sb^), location = loc)
+		log.debugf("%s stderr:\n%s", what, strings.to_string(sb^), location = loc)
 	}
 
 	want_stdout: []byte
@@ -862,7 +943,7 @@ run_test_case :: proc(ctx: ^TestCaseExecContext, tc: TestCase) -> (test_success:
 	}
 
 	if tc.stdout != {} {
-		log.infof("stdout: %s", fileref_id(tc.stdout))
+		log.debugf("stdout: %s", fileref_id(tc.stdout))
 		err: os.Error
 		want_stdout, err = fileref_data(ctx, tc.stdout, context.temp_allocator)
 		if err != nil {

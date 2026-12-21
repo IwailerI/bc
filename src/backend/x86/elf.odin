@@ -291,7 +291,12 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 					sym := symbols[label]
 					append(
 						&rela,
-						elf.Rela64{offset = u64(off + idx * 8), addend = 0, sym = u32(sym.idx), type = .ABS64},
+						elf.Rela64 {
+							offset = u64(off + idx * 8),
+							addend = elf.ABS64_DIV8_MAGIC,
+							sym = u32(sym.idx),
+							type = .CUSTOM_ABS64_DIV8,
+						},
 					)
 				}
 			}

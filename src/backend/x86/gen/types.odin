@@ -103,8 +103,8 @@ rhs_range :: proc "contextless" (lo, hi: i64) -> NConstraint {
 	return RhsRange{min = min(lo, hi), max = max(lo, hi)}
 }
 
-MIN_I32 :: i64(-(1 << 31))
-MAX_I32 :: i64(1 << 31 - 1)
+MIN_I32 :: i64(min(i32))
+MAX_I32 :: i64(max(i32))
 
 lhs_is_imm32 :: proc "contextless" () -> NConstraint {
 	return lhs_range(MIN_I32, MAX_I32)
