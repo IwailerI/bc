@@ -2,7 +2,6 @@ package x86
 
 import "core:container/queue"
 import "core:fmt"
-import "core:log"
 import "core:rexcode/isa/x86"
 import "core:slice"
 
@@ -60,8 +59,6 @@ func_reg_alloc :: proc(interference: passes.Interference, locals: []ir.Local, ar
 	}
 
 	reg_alloc(interference, locals, &res)
-
-	log.debugf("reg alloc: (int = stack slot id) %#w", res)
 
 	return res
 }

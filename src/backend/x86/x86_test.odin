@@ -2,18 +2,17 @@ package x86
 
 import "base:intrinsics"
 import "base:runtime"
-import "core:c"
 import "core:debug/trace"
 import "core:fmt"
 import "core:log"
 import "core:math/rand"
+import vmem "core:mem/virtual"
 import "core:os"
 import "core:reflect"
 import "core:rexcode/isa/x86"
 import "core:slice"
 import "core:strings"
 import "core:sync"
-import "core:sys/posix"
 import "core:testing"
 import "core:time"
 import astprint "src:ast/print"
@@ -32,20 +31,40 @@ tu_from_source :: proc(t: ^testing.T, src: string) -> ir.TranslationUnit {
 	return ir.new_from_ast(res)
 }
 
-alloc_exec :: proc(size: int) -> []u8 {
-	ptr := posix.mmap(nil, c.size_t(size), {.EXEC, .READ, .WRITE}, {.ANONYMOUS, .PRIVATE})
-	if ptr == posix.MAP_FAILED {
-		err := posix.errno()
-		log.errorf("alloc_exec(%d) failed: %w", size, err)
+vmem_alloc :: proc(size: int) -> []u8 {
+	assert(size >= 0)
+	if size == 0 {
 		return nil
 	}
 
-	return slice.from_ptr((^u8)(ptr), int(size))
+	data, err := vmem.reserve_and_commit(uint(size))
+	if err != nil {
+		log.errorf("reserve_and_commit(%d): %v", size, err)
+		return nil
+	}
+
+	if !vmem.protect(raw_data(data), uint(size), {.Write}) {
+		log.errorf("failed to make virtual memory writable")
+		vmem.release(raw_data(data), len(data))
+		return nil
+	}
+
+	return data
 }
 
-free_exec :: proc(buf: []u8) {
+vmem_protect_exec_only :: proc(buf: []u8) {
+	if buf == nil || len(buf) == 0 {
+		return
+	}
+
+	if !vmem.protect(raw_data(buf), len(buf), {.Execute}) {
+		log.errorf("failed to make virtual memory executable")
+	}
+}
+
+vmem_free :: proc(buf: []u8) {
 	if buf != nil {
-		posix.munmap(raw_data(buf), len(buf))
+		vmem.release(raw_data(buf), len(buf))
 	}
 }
 
@@ -197,7 +216,7 @@ run_exec_test_args :: proc(t: ^testing.T, $N: int, judge: $F, src: string, cases
 	// Compile source into x86 assembly
 	s: CompilerState
 	buf: []u8
-	defer free_exec(buf)
+	defer vmem_free(buf)
 	instr_buf: []u8 // view into buf
 	func: rawptr // points into buf
 
@@ -220,7 +239,7 @@ run_exec_test_args :: proc(t: ^testing.T, $N: int, judge: $F, src: string, cases
 			compile_func(&s, func)
 		}
 
-		buf = alloc_exec(x86.encode_max_code_size(s.instr_buf[:]))
+		buf = vmem_alloc(x86.encode_max_code_size(s.instr_buf[:]))
 
 		relocs: [dynamic]x86.Relocation
 		errs: [dynamic]x86.Error
@@ -231,6 +250,8 @@ run_exec_test_args :: proc(t: ^testing.T, $N: int, judge: $F, src: string, cases
 
 		n, ok := x86.encode(s.instr_buf[:], s.label_buf[:], buf, &relocs, &errs)
 		instr_buf = buf[:n]
+
+		vmem_protect_exec_only(buf)
 
 		for err in errs {
 			ok = false
@@ -297,6 +318,38 @@ run_exec_test_args :: proc(t: ^testing.T, $N: int, judge: $F, src: string, cases
 
 	testing.set_fail_timeout(t, time.Second * 10)
 
+	call :: proc(f: $F, args: [N]i64) -> i64 {
+		when N == 0 {
+			return (transmute(proc "c" () -> i64)f)()
+		} else {
+			when N == 1 {
+				f := transmute(proc "c" (a1: i64) -> i64)(f)
+			} else when N == 2 {
+				f := transmute(proc "c" (a1, a2: i64) -> i64)(f)
+			} else when N == 3 {
+				f := transmute(proc "c" (a1, a2, a3: i64) -> i64)(f)
+			} else when N == 4 {
+				f := transmute(proc "c" (a1, a2, a3, a4: i64) -> i64)(f)
+			} else when N == 5 {
+				f := transmute(proc "c" (a1, a2, a3, a4, a5: i64) -> i64)(f)
+			} else when N == 6 {
+				f := transmute(proc "c" (a1, a2, a3, a4, a5, a6: i64) -> i64)(f)
+			} else when N == 7 {
+				f := transmute(proc "c" (a1, a2, a3, a4, a5, a6, a7: i64) -> i64)(f)
+			} else when N == 8 {
+				f := transmute(proc "c" (a1, a2, a3, a4, a5, a6, a7, a8: i64) -> i64)(f)
+			} else when N == 9 {
+				f := transmute(proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9: i64) -> i64)(f)
+			} else when N == 10 {
+				f := transmute(proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10: i64) -> i64)(f)
+			} else {
+				#assert(false)
+			}
+
+			return f(**args)
+		}
+	}
+
 	// Run test cases
 	for _ in 0 ..< REPS {
 		rand.shuffle(cases_idx)
@@ -306,9 +359,8 @@ run_exec_test_args :: proc(t: ^testing.T, $N: int, judge: $F, src: string, cases
 			args_s := print_ints(args[:])
 			defer delete(args_s)
 
-			want := judge(expand_values(args))
-
-			res := (transmute(F)func)(expand_values(args))
+			want := call(judge, args)
+			res := call(func, args)
 			if res != want {
 				r := [2]i64{res, i64(tcidx)}
 
@@ -418,14 +470,14 @@ test_add :: proc(t: ^testing.T) {
 		2,
 		add,
 		"add (a, b) { return a + b; }",
-		{
+		[][2]i64 {
 			{1, 2},
 			{0, 1},
 			{-100, 24},
 			{2305988230593, 12341234},
 			{1, -1},
-			{i64(1 << 63 - 1), 1}, // overflow
-			{i64(-(1 << 63)), -1}, // underflow
+			{max(i64), 1}, // overflow
+			{min(i64), -1}, // underflow
 		},
 	)
 }
@@ -440,7 +492,7 @@ test_add_assign :: proc(t: ^testing.T) {
 		2,
 		add,
 		"add (a, b) { a =+ b; return a; }",
-		{
+		[][2]i64 {
 			{1, 2},
 			{0, 1},
 			{-100, 24},
@@ -463,14 +515,14 @@ test_abs_if_stmt :: proc(t: ^testing.T) {
 		1,
 		abs,
 		SRC,
-		{
-			{0},
-			{1},
-			{-1},
-			{-12314},
-			{12314},
-			{i64(1 << 63 - 1)}, // positive limit
-			{i64(-(1 << 63))}, // negative limit (overflow)
+		[][1]i64 {
+			0,
+			1,
+			-1,
+			-12314,
+			12314,
+			max(i64), // no overflow
+			min(i64), // overflow
 		},
 	)
 }
@@ -486,14 +538,14 @@ test_abs_if_expr :: proc(t: ^testing.T) {
 		1,
 		abs,
 		SRC,
-		{
-			{0},
-			{1},
-			{-1},
-			{-12314},
-			{12314},
-			{i64(1 << 63 - 1)}, // positive limit
-			{i64(-(1 << 63))}, // negative limit (overflow)
+		[][1]i64 {
+			0,
+			1,
+			-1,
+			-12314,
+			12314,
+			max(i64), // no overflow
+			min(i64), // overflow
 		},
 	)
 }
@@ -509,11 +561,11 @@ test_suc :: proc(t: ^testing.T) {
 		1,
 		suc,
 		SRC,
-		{
-			{0},
-			{1},
-			{-100},
-			{1 << 63 - 1}, // overflow
+		[][1]i64 {
+			0,
+			1,
+			-100,
+			max(i64), // overflow
 		},
 	)
 }
@@ -548,7 +600,7 @@ test_funcs :: proc(t: ^testing.T) {
 			return x;
 		}
 		`,
-		{{1, 2}, {2, 1}, {-100, 100}, {0, 0}},
+		[][2]i64{{1, 2}, {2, 1}, {-100, 100}, {0, 0}},
 	)
 }
 
@@ -578,7 +630,7 @@ test_while :: proc(t: ^testing.T) {
 			return sum;
 		}
 		`,
-		{{1, 10, 1}, {1, 100, 1}, {1, 100, 3}, {-124, 6346, 21}},
+		[][3]i64{{1, 10, 1}, {1, 100, 1}, {1, 100, 3}, {-124, 6346, 21}},
 	)
 
 }
@@ -591,14 +643,16 @@ test_10args_proxy :: proc(t: ^testing.T) {
 		args := [?]i64{a1, a2, a3, a4, a5, a6, a7, a8, a9}
 
 		for val, idx in args {
-			if val != i64(idx) {
-				fmt.eprintfln("proxy func: arg(%d) = %d, want %d", idx, val, idx)
+			want := i64(idx + 1000)
+			if val != want {
+				fmt.eprintfln("proxy func: arg(%d) = %d, want %d", idx, val, want)
 			}
 		}
 
 		for val, idx in args {
-			if val != i64(idx) {
-				return i64(idx) + val * 1000
+			want := i64(idx + 1000)
+			if val != want {
+				return i64(idx) + val * 100000
 			}
 		}
 
@@ -618,11 +672,7 @@ test_10args_proxy :: proc(t: ^testing.T) {
 				return func(a, b, c, d, e, f, g, h, i);
 			}
 		```,
-		{
-			{transmute(i64)(first_bad_arg), 0, 1, 2, 3, 4, 5, 6, 7, 8},
-			{transmute(i64)(first_bad_arg), 1, 6, 1, 7, 3, 7, 4, 2, 6},
-			{transmute(i64)(first_bad_arg), 3, 3, 7, 9, 0, 1, 4, 3, 6},
-		},
+		[][10]i64{{transmute(i64)(first_bad_arg), 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008}},
 	)
 }
 
@@ -663,7 +713,7 @@ test_10args :: proc(t: ^testing.T) {
 				return n;
 			}
 		```,
-		{{1, 2, 3, 4, 5, 6, 7, 8, 9, 0}, {3, 1, 6, 1, 7, 3, 7, 4, 2, 6}, {6, 3, 3, 7, 9, 0, 1, 4, 3, 6}},
+		[][10]i64{{1, 2, 3, 4, 5, 6, 7, 8, 9, 0}, {3, 1, 6, 1, 7, 3, 7, 4, 2, 6}, {6, 3, 3, 7, 9, 0, 1, 4, 3, 6}},
 	)
 }
 
@@ -723,9 +773,9 @@ test_single_iteration_loop_with_array_index :: proc(t: ^testing.T) {
 	}
 
 	buf: i64 = 123
-	buf_ptr := transmute(i64)&buf
+	buf_ptr := stdlib.make_raw_pointer(&buf)
 
-	run_exec_test(t, 1, dereference, SRC, {{buf_ptr}})
+	run_exec_test(t, 1, dereference, SRC, [][1]i64{buf_ptr})
 }
 
 @(test)
@@ -800,7 +850,7 @@ test_sum_loop_unrolled :: proc(t: ^testing.T) {
 		return sum
 	}
 
-	run_exec_test(t, 1, sum, SRC, {{stdlib.make_raw_pointer(i64, &buf)}})
+	run_exec_test(t, 1, sum, SRC, [][1]i64{stdlib.make_raw_pointer(i64, &buf)})
 }
 
 @(test)
@@ -846,7 +896,7 @@ test_loop_counter :: proc(t: ^testing.T) {
 		return max(x, 0)
 	}
 
-	run_exec_test(t, 1, judge, SRC, {{0}, {1}, {2}, {10}, {13}, {100}})
+	run_exec_test(t, 1, judge, SRC, [][1]i64{0, 1, 2, 10, 13, 100})
 }
 
 @(test)
@@ -874,7 +924,7 @@ test_sum_args :: proc(t: ^testing.T) {
 		4,
 		sum,
 		SRC,
-		{{dst_p, 0, 0, 0}, {dst_p, 2, 3, 4}, {dst_p, -347, -34534, -234634567}, {dst_p, 3236, -3463, 235623}},
+		[][4]i64{{dst_p, 0, 0, 0}, {dst_p, 2, 3, 4}, {dst_p, -347, -34534, -234634567}, {dst_p, 3236, -3463, 235623}},
 	)
 }
 
@@ -895,7 +945,7 @@ test_array_index_1 :: proc(t: ^testing.T) {
 
 	cases: [len(arrays)][1]i64
 	for &arr, idx in arrays {
-		cases[idx] = {stdlib.make_raw_pointer(i64, arr)}
+		cases[idx] = stdlib.make_raw_pointer(i64, &arr)
 	}
 
 	run_exec_test(t, 1, array, SRC, cases[:])
@@ -921,7 +971,7 @@ test_array_index_var :: proc(t: ^testing.T) {
 
 	cases: [len(arrays)][1]i64
 	for &arr, idx in arrays {
-		cases[idx] = {stdlib.make_raw_pointer(i64, arr)}
+		cases[idx] = stdlib.make_raw_pointer(i64, &arr)
 	}
 
 	run_exec_test(t, 1, array, SRC, cases[:])
@@ -984,7 +1034,7 @@ test_conditional_call :: proc(t: ^testing.T) {
 		3,
 		judge,
 		SRC,
-		{ 	//
+		[][3]i64 { 	//
 			{1, 2, user_op_ptr},
 			{1, 2, 0},
 			{100, 2, user_op_ptr},
@@ -1130,22 +1180,27 @@ test_array_stuff :: proc(t: ^testing.T) {
 
 	for arg, idx in args {
 		arrs[idx] = gen_seq(arg.x, arg.y, arg.z, arg.w)
-		cases[idx] = {arg.x, arg.y, arg.z, arg.w, transmute(i64)checker, transmute(i64)&arrs[idx]}
+
+		// B does not inspect this pointer, keep it raw.
+		ans := transmute(i64)(&arrs[idx])
+
+		cases[idx] = {arg.x, arg.y, arg.z, arg.w, transmute(i64)checker, ans}
 	}
 
-	run_exec_test6(t, ans, SRC, cases[:])
-
+	run_exec_test(t, 6, ans, SRC, cases[:])
 }
 
 @(test)
 test_high_octal_lit :: proc(t: ^testing.T) {
-	run_exec_test_no_args(t, "func() {return 091;}", 9 * 8 + 1)
+	run_exec_test(t, "func() {return 091;}", 9 * 8 + 1)
+
+	run_exec_test(t, "func() {return 089898;}", (((8 * 8 + 9) * 8 + 8) * 8 + 9) * 8 + 8)
 }
 
 @(test)
 test_right_assoc_conditional :: proc(t: ^testing.T) {
 	SRC :: `cond() { return 1 ? 0 : 1 ? 2 : 3; }`
-	run_exec_test_no_args(t, SRC, 0)
+	run_exec_test(t, SRC, 0)
 }
 
 @(test)
@@ -1168,7 +1223,7 @@ test_goto1 :: proc(t: ^testing.T) {
 		return sum
 	}
 
-	run_exec_test1(t, judge, SRC, {0, 100, 43})
+	run_exec_test(t, 1, judge, SRC, [][1]i64{0, 100, 43})
 }
 
 @(test)
@@ -1191,7 +1246,7 @@ test_goto2 :: proc(t: ^testing.T) {
 		return sum
 	}
 
-	run_exec_test1(t, judge, SRC, {0, 100, 43})
+	run_exec_test(t, 1, judge, SRC, [][1]i64{0, 100, 43})
 }
 
 @(test)
@@ -1227,5 +1282,5 @@ test_switch :: proc(t: ^testing.T) {
 		}
 	}
 
-	run_exec_test1(t, judge, SRC, {0, 1, 2, 3, 4, 100})
+	run_exec_test(t, 1, judge, SRC, [][1]i64{0, 1, 2, 3, 4, 100})
 }

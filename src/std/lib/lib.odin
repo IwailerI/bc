@@ -43,11 +43,24 @@ get :: proc {
 	get_raw_pointer,
 }
 
-make_raw_pointer :: proc($O: typeid, v: $P, loc := #caller_location) -> O where size_of(O) == size_of(u64),
+make_raw_pointer_as :: proc($O: typeid, v: $P, loc := #caller_location) -> O where size_of(O) == size_of(u64),
 	align_of(O) == align_of(u64),
 	intrinsics.type_is_pointer(P) || intrinsics.type_is_multi_pointer(P) {
 	ptr := transmute(i64)v
 	assert(ptr % 8 == 0, "pointer must be aligned to 8 bytes", loc = loc)
 
 	return transmute(O)(ptr / 8)
+}
+
+make_raw_pointer_i64 :: proc(
+	v: $P,
+	loc := #caller_location,
+) -> i64 where intrinsics.type_is_pointer(P) ||
+	intrinsics.type_is_multi_pointer(P) {
+	return make_raw_pointer_as(i64, v, loc)
+}
+
+make_raw_pointer :: proc {
+	make_raw_pointer_i64,
+	make_raw_pointer_as,
 }
