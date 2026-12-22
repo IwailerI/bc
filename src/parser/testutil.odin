@@ -7,7 +7,7 @@ import "core:testing"
 import "src:ast"
 
 must_parse :: proc(t: ^testing.T, src: string) -> []^ast.Def {
-	assert(ODIN_TEST) // not compile time
+	assert(ODIN_TEST) // runtime assertion, we sill want to compile
 
 	arena := new(vmem.Arena)
 	testing.expect_value(t, vmem.arena_init_growing(arena), nil)
