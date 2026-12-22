@@ -15,5 +15,6 @@ odin build \
     -reloc-mode:static \
     -default-to-panic-allocator \
     -use-single-module \
+    -source-code-locations:filename \
     -out:$SCRIPT_DIR/std.o \
     $SCRIPT_DIR

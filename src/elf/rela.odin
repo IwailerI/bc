@@ -11,6 +11,7 @@ RelaType :: enum u32 {
 	ABS32 = 10,
 	ABS32S = 11,
 	GOTPCRELX = 41,
+	GOTPCRELX_REX = 42,
 
 	// Greatest botch known to humankind.
 	// Same as ABS64, but ignores addend and divides resulting address by 8.
@@ -75,6 +76,7 @@ rela_data := #sparse[RelaType]RelaData {
 	.ABS32             = {.U32, {.S, .A}},
 	.ABS32S            = {.I32, {.S, .A}},
 	.GOTPCRELX         = {.I32, {.GOT_S, .A, .P}},
+	.GOTPCRELX_REX     = {.I32, {.GOT_S, .A, .P}},
 }
 
 @(private, rodata)

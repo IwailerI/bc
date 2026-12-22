@@ -530,3 +530,35 @@ main() {
 6
 --------------
 
+
+-------------------- TEST argv --------------------
+--- SOURCE
+main () {
+    extrn argv, printf;
+
+    auto argc;
+    argc =  argv[0];
+    printf("argc: %d*n", argc);
+
+    auto it;
+    it = 1; /* skip argc */
+
+    while (it < argc) {
+        it++;
+        printf("%s*n", argv[it]);
+    }
+}
+--- JUDGE
+package judge
+import "core:os"
+import "core:fmt"
+main :: proc() {
+    fmt.printfln("argc: %d", len(os.args))
+
+    for arg in os.args[1:] {
+        fmt.println(arg)
+    }
+}
+--- CASE 0 ---
+--- ARGS a b c d
+--------------

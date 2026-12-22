@@ -9,12 +9,6 @@ import "core:slice"
 import "src:elf"
 import "src:ir"
 
-@(private = "file")
-dbg :: proc(v: $T, expr := #caller_expression(v), location := #caller_location) -> T {
-	log.debugf("dbg: %s = %w", expr, v, location = location)
-	return v
-}
-
 make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, err: Error) {
 	vmem.arena_init_growing(&underlying) or_return
 	defer if err != nil {
@@ -77,28 +71,6 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 
 		argv_id: ir.Global
 		for ext in s.unit.external {
-			if ext.name == "argv" {
-				argv_id = ext.id
-				break
-			}
-		}
-
-		if argv_id > 0 {
-			global := s.globals[argv_id]
-			symbols[global.label] = Sym {
-				id   = argv_id,
-				idx  = next_sym_idx,
-				size = MAX_ARGS * 8,
-				name = "argv",
-			}
-			next_sym_idx += 1
-			bss_size += MAX_ARGS * 8
-
-		}
-
-		for ext in s.unit.external {
-			if ext.id == argv_id { continue }
-
 			global := s.globals[ext.id]
 
 			symbols[global.label] = Sym {
@@ -106,11 +78,16 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 				idx  = next_sym_idx,
 				name = ext.name,
 			}
+
 			next_sym_idx += 1
+
+			if ext.name == "argv" {
+				argv_id = ext.id
+			}
 		}
 
-		// symbols (includes NULL) + _entrypoint
-		symtab = make([]elf.Symbol, next_sym_idx + 1, arena_alloc)
+		// symbols (includes NULL) + _entrypoint + reserved
+		symtab = make([]elf.Symbol, next_sym_idx + len(ReservedSymbol) + 1, arena_alloc)
 
 		sh[.SYMTAB] = {
 			name       = ".symtab",
@@ -123,12 +100,9 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 			global := s.globals[sym.id]
 			switch {
 			case sym.id == argv_id: symtab[sym.idx] = {
-						name        = sym.name,
-						size        = sym.size,
-						type        = .OBJECT,
-						bind        = .LOCAL,
-						section_idx = uint(Section.BSS),
-						value       = 0, // start of bss
+						name = "argv",
+						type = .OBJECT,
+						bind = .GLOBAL,
 					}
 			case global.type == .DATA: symtab[sym.idx] = {
 						name        = sym.name,
@@ -146,6 +120,37 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 			case: fmt.panicf("backend.x86: bad symbol: %w, %w", sym, global)
 			}
 		}
+	}
+
+	// fill entrypoint symbol
+	symtab[len(symtab) - 1] = {
+		name        = "_entrypoint",
+		bind        = .GLOBAL,
+		section_idx = uint(Section.TEXT),
+		value       = u64(s.label_buf[s.entry_label]),
+		type        = .FUNC,
+	}
+
+	// fill reserved symbols
+	symtab[len(symtab) - 2] = {
+		name = "__b_runtime_init_finish",
+		bind = .GLOBAL,
+		type = .FUNC,
+	}
+	symbols[s.reserved_labels[.RUNTIME_INIT_FINISH]] = {
+		id   = s.reserved_offset + ir.Global(ReservedSymbol.RUNTIME_INIT_FINISH),
+		name = "__b_runtimie_init_finish",
+		idx  = len(symtab) - 2,
+	}
+	symtab[len(symtab) - 3] = {
+		name = "__b_runtime_init_argv",
+		bind = .GLOBAL,
+		type = .FUNC,
+	}
+	symbols[s.reserved_labels[.RUNTIME_INIT_ARGV]] = {
+		id   = s.reserved_offset + ir.Global(ReservedSymbol.RUNTIME_INIT_ARGV),
+		name = "__b_runtimie_init_argv",
+		idx  = len(symtab) - 3,
 	}
 
 	{ 	// .text + .rela.text
@@ -203,9 +208,10 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 
 		for reloc, idx in relocs {
 			type := relocation_types[reloc.type]
+
 			sym, ok := symbols[reloc.label_id]
 			if !ok {
-				fmt.panicf("Backend.x86: encoder returned relocation to non-external symbol: %w", reloc)
+				fmt.panicf("backend.x86: encoder returned relocation to non-external symbol: %w", reloc)
 			}
 
 			if type == .NONE || !elf.is_valid_rela_type(type) {
@@ -236,14 +242,6 @@ make_elf :: proc(s: CompilerState) -> (file: elf.File, underlying: vmem.Arena, e
 			symtab[symbol.idx].value = u64(s.label_buf[label])
 		}
 
-		// fill entrypoint symbol
-		symtab[len(symtab) - 1] = {
-			name        = "_entrypoint",
-			bind        = .GLOBAL,
-			section_idx = uint(Section.TEXT),
-			value       = u64(s.label_buf[s.entry_label]),
-			type        = .FUNC,
-		}
 	}
 
 	{ 	// .data, .rela.data
