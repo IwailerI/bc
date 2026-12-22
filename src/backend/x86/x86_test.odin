@@ -16,6 +16,7 @@ import "core:sync"
 import "core:testing"
 import "core:time"
 import astprint "src:ast/print"
+import "src:ir/optimization"
 import stdlib "src:std/lib"
 
 import "src:ir"
@@ -225,6 +226,8 @@ run_exec_test_args :: proc(t: ^testing.T, $N: int, judge: $F, src: string, cases
 	{
 		tu := tu_from_source(t, src)
 		defer ir.unit_destroy(tu)
+
+		optimization.optimize(&tu)
 
 		s = CompilerState {
 			unit = tu,
