@@ -22,10 +22,11 @@ import "src:source"
 import "src:tokenizer"
 
 args: struct {
-	inp:     ^os.File `args:"file=r" usage:"B source input file, stdin by default"`,
-	out:     ^os.File `args:"o,file=wct" usage:"output file, will be created and truncated stdout by default"`,
-	emit:    Emit `usage:"what to emit: TOKENS, AST, IR, OBJ or EXECUTABLE (default)"`,
-	nocolor: bool `usage:"do not emit ansii escaped codes for syntax highlighting"`,
+	inp:         ^os.File `args:"file=r" usage:"B source input file, stdin by default"`,
+	out:         ^os.File `args:"o,file=wct" usage:"output file, will be created and truncated stdout by default"`,
+	emit:        Emit `usage:"what to emit: TOKENS, AST, IR, OBJ or EXECUTABLE (default)"`,
+	nocolor:     bool `usage:"do not emit ansii escaped codes for syntax highlighting"`,
+	no_optimize: bool `usage:"whether to optimize the binary"`,
 }
 
 Emit :: enum {
@@ -144,7 +145,9 @@ main :: proc() {
 	unit := ir.new_from_ast(defs)
 	defer ir.unit_destroy(unit)
 
-	optimization.optimize(&unit)
+	if !args.no_optimize {
+		optimization.optimize(&unit)
+	}
 
 	if args.emit == .IR {
 		cols := irprint.NO_COLORS if args.nocolor else irprint.DEFAULT_COLORS

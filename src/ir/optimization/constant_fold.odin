@@ -129,11 +129,17 @@ constant_fold :: proc(def: ^ir.FuncDef) -> (replaced: bool) {
 			case: panic("invalid instrction")
 			}
 
-			if is_const {
+			if is_const && dst != 0 && dst in pinned {
 				replaced = true
 				replace_with[dst] = val
 				instr = nil
 			}
+		}
+
+		switch a in block.action {
+		case ir.ActionJump:
+		case ir.ActionReturn: uses[ir.Operand(a).(ir.Local) or_else 0] += 1
+		case ir.ActionCond: uses[a.cond.(ir.Local) or_else 0] += 1
 		}
 	}
 
@@ -183,7 +189,7 @@ constant_fold :: proc(def: ^ir.FuncDef) -> (replaced: bool) {
 			case ir.PhiWrite: i.val = replace_op(replace_with, i.val, &replaced)
 			}
 
-			if dst != 0 && uses[dst] == 0 {
+			if dst != 0 && uses[dst] == 0 && dst not_in pinned {
 				// no need to free memory here: function calls are never eliminated and no other instruction has heap data
 				instr = nil
 				replaced = true
