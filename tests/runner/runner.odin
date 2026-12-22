@@ -33,7 +33,7 @@ CONFIG: struct {
 }
 
 main :: proc() {
-	CONFIG.threads = 8
+	CONFIG.threads = 16
 
 	ok: bool
 	main_block: {
