@@ -9,6 +9,7 @@ import "core:mem"
 import vmem "core:mem/virtual"
 import "core:os"
 import "src:elf"
+import "src:ir/optimization"
 import "src:linker"
 
 import astprint "src:ast/print"
@@ -142,6 +143,8 @@ main :: proc() {
 
 	unit := ir.new_from_ast(defs)
 	defer ir.unit_destroy(unit)
+
+	optimization.optimize(&unit)
 
 	if args.emit == .IR {
 		cols := irprint.NO_COLORS if args.nocolor else irprint.DEFAULT_COLORS
