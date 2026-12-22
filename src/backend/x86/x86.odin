@@ -14,11 +14,18 @@ import "src:ir/passes"
 DEBUG_EMIT_STMT_MARKERS :: #config(DEBUG_EMIT_STMT_MARKERS, false)
 
 CompilerState :: struct {
-	unit:        ir.TranslationUnit,
-	globals:     map[ir.Global]GlobalSpec,
-	instr_buf:   [dynamic]x86.Instruction,
-	label_buf:   [dynamic]x86.Label_Definition,
-	entry_label: u32,
+	unit:            ir.TranslationUnit,
+	globals:         map[ir.Global]GlobalSpec,
+	instr_buf:       [dynamic]x86.Instruction,
+	label_buf:       [dynamic]x86.Label_Definition,
+	entry_label:     u32,
+	reserved_offset: ir.Global,
+	reserved_labels: [ReservedSymbol]u32,
+}
+
+ReservedSymbol :: enum {
+	RUNTIME_INIT_FINISH,
+	RUNTIME_INIT_ARGV,
 }
 
 GlobalSpec :: struct {
@@ -60,12 +67,14 @@ compile_unit :: proc(unit: ir.TranslationUnit) -> (file: elf.File, underlying: v
 }
 
 register_globals :: proc(s: ^CompilerState) {
+	max_global: ir.Global = 0
 	for f in s.unit.funcs {
 		l := isa.label_forward(&s.label_buf)
 		s.globals[f.id] = {
 			label = l,
 			type  = .FUNC,
 		}
+		max_global = max(max_global, f.id)
 	}
 	for e in s.unit.external {
 		l := isa.label_forward(&s.label_buf)
@@ -73,6 +82,7 @@ register_globals :: proc(s: ^CompilerState) {
 			label = l,
 			type  = .DATA if e.name == "argv" else .EXTERNAL_FUNC,
 		}
+		max_global = max(max_global, e.id)
 	}
 	for d in s.unit.data {
 		l := isa.label_forward(&s.label_buf)
@@ -80,11 +90,21 @@ register_globals :: proc(s: ^CompilerState) {
 			label = l,
 			type  = .DATA,
 		}
+		max_global = max(max_global, d.id)
+	}
+
+	max_global += 1000
+	s.reserved_offset = max_global
+
+	for off in ReservedSymbol {
+		l := isa.label_forward(&s.label_buf)
+		s.globals[max_global + ir.Global(off)] = {
+			label = l,
+			type  = .EXTERNAL_FUNC,
+		}
+		s.reserved_labels[off] = l
 	}
 }
-
-MAX_ARGS :: 1024
-TOO_MANY_ARGS_EXIT_CODE :: 33
 
 compile_entrypoint :: proc(s: ^CompilerState) {
 	label := isa.label(&s.label_buf, &s.instr_buf)
@@ -98,38 +118,14 @@ compile_entrypoint :: proc(s: ^CompilerState) {
 		}
 	}
 
-	main_startup := isa.label_forward(&s.label_buf)
-
+	// init argv
 	if argv_id > 0 {
-		// RBP = &argv
-		emit_mov_r64_global(s, .RBP, argv_id, real_address = true)
-
-		too_many_args := isa.label_forward(&s.label_buf)
-
-		// read argc
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, x86.mem64(x86.mem_base_disp(x86.RSP, 0)))
-
-		x86.emit_cmp(&s.instr_buf, x86.GPR64.RAX, i32(MAX_ARGS))
-		x86.emit_rel(&s.instr_buf, .JA, too_many_args)
-
-		// copy argc + 1 i64s
-		x86.emit_lea(&s.instr_buf, x86.GPR64.RCX, x86.mem_base_disp(x86.RAX, 1))
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RSI, x86.GPR64.RSP)
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RDI, x86.GPR64.RBP)
-		append(&s.instr_buf, x86.Instruction{mnemonic = .MOVSQ, flags = {rep = .REP}})
-
-		x86.emit_rel(&s.instr_buf, .JMP, main_startup)
-
-		// too many args block
-		isa.label_set_at(&s.label_buf, too_many_args, &s.instr_buf)
-
-		// exit with TOO_MANY_ARGS_EXIT_CODE error
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RDI, i32(TOO_MANY_ARGS_EXIT_CODE))
-		x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, i32(unix.SYS_exit))
-		x86.emit_syscall(&s.instr_buf)
+		x86.emit_mov_r64_r64(&s.instr_buf, .RDI, .RSP)
+		x86.emit_rel(&s.instr_buf, .CALL, s.reserved_labels[.RUNTIME_INIT_ARGV])
 	}
 
-	isa.label_set_at(&s.label_buf, main_startup, &s.instr_buf)
+	// lock all runtime init functions
+	x86.emit_rel(&s.instr_buf, .CALL, s.reserved_labels[.RUNTIME_INIT_FINISH])
 
 	// call main
 	main_data := s.globals[s.unit.main_func]
@@ -141,6 +137,7 @@ compile_entrypoint :: proc(s: ^CompilerState) {
 	x86.emit_mov(&s.instr_buf, x86.GPR64.RAX, i32(unix.SYS_exit))
 	x86.emit_syscall(&s.instr_buf)
 
+	// unreachable
 	x86.emit_ud2(&s.instr_buf)
 }
 

@@ -33,7 +33,7 @@ CONFIG: struct {
 }
 
 main :: proc() {
-	CONFIG.threads = 8
+	CONFIG.threads = 16
 
 	ok: bool
 	main_block: {
@@ -564,7 +564,7 @@ run_test_suite :: proc(path: string) -> (ok: bool) {
 	r := new_clone(
 		TestSuiteRunner {
 			name = name,
-			path = path,
+			path = filepath.dir(path),
 			global_arena = global_arena_alloc,
 			compiler_bin = CONFIG.compiler,
 			logger = context.logger,

@@ -27,6 +27,7 @@ tu_from_source :: proc(t: ^testing.T, src: string) -> ir.TranslationUnit {
 
 	s := astprint.to_string(..res)
 	log.debugf("====== AST ======\n%s", s)
+	delete(s)
 
 	return ir.new_from_ast(res)
 }

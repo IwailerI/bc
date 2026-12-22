@@ -3,6 +3,10 @@
     {
       "name": "src",
       "path": "./src"
+    },
+    {
+      "name": "testlib",
+      "path": "./tests/testlib"
     }
   ],
   "enable_fake_methods": true,
