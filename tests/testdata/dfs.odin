@@ -26,7 +26,7 @@ main :: proc() {
 }
 
 dfs :: proc(node: int, prev := -1) {
-	fmt.println(node, flush = false)
+	fmt.println(node + 1, flush = false)
 
 	for next in cons[node] {
 		if next == prev {
