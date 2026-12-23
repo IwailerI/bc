@@ -67,12 +67,12 @@ cstring_copy_data :: proc(dst: []byte, s: cstring) -> int {
 	return copy(dst, ([^]byte)(s)[:l])
 }
 
-align_backward :: proc "contextless" (v: $I, $align: I) -> I {
-	#assert(align & (align - 1) == 0 && align != 0)
+align_backward :: proc "contextless" (v: $I, align: I) -> I {
+	assert_contextless(align & (align - 1) == 0 && align != 0)
 	return v &~ (align - 1)
 }
 
-align_forward :: proc "contextless" (v: $I, $align: I) -> I {
+align_forward :: proc "contextless" (v: $I, align: I) -> I {
 	return align_backward(v + (align - 1), align)
 }
 
