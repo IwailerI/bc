@@ -29,27 +29,6 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			span: tokenizer.Span,
 		}
 
-		// higher = tighter binding
-		unop_prec :: proc(o: Op) -> int {
-			switch o in o.op {
-			case ast.UnaryOp: switch o {
-					case .DEREF: return 0
-					case .REF: return -1
-					case .NEG: return -2
-					case .NOT: return -3
-					case .PRE_INC: return -4
-					case .PRE_DEC: return -4
-					case .POST_INC: return -5
-					case .POST_DEC: return -5
-					}
-			case Pos: return -2 // same as neg
-			case Call: return 101
-			case ^ast.Expr: return 102
-			}
-
-			unreachable()
-		}
-
 		// last elem = first eligible to combine
 		prefix_ops := make([dynamic]Op, s.scratch_alloc)
 		defer delete(prefix_ops)
@@ -184,27 +163,13 @@ parse_expr :: proc(s: ^ParserState) -> (expr: ^ast.Expr, success: bool) {
 			unreachable()
 		}
 
-		slice.reverse(suffix_ops[:])
-		for len(prefix_ops) > 0 && len(suffix_ops) > 0 {
-			pp := unop_prec(prefix_ops[len(prefix_ops) - 1])
-			sp := unop_prec(suffix_ops[len(suffix_ops) - 1])
-
-			val: Op
-			if pp > sp {
-				val = pop(&prefix_ops)
-			} else {
-				val = pop(&suffix_ops)
-			}
-
-			expr = add_op(s, expr, val)
+		// Spec:
+		// > Unary operators are bound right to left. Thus -!x++ is bound -(!(x++)).
+		for op in suffix_ops {
+			expr = add_op(s, expr, op)
 		}
-
-		#reverse for v in prefix_ops {
-			expr = add_op(s, expr, v)
-		}
-
-		#reverse for v in suffix_ops {
-			expr = add_op(s, expr, v)
+		#reverse for op in prefix_ops {
+			expr = add_op(s, expr, op)
 		}
 
 		return expr, true

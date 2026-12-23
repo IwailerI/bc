@@ -153,7 +153,7 @@ emit_node :: proc(dst: ^[dynamic]Token, n: ^ast.Node, depth: int) {
 		}
 		push_tokens(dst, Punct("("), SPACE)
 		emit_node(dst, c.lhs, depth + 1)
-		push_tokens(dst, NL, indent(depth), Operator(BINOP_STRING[c.op]), SPACE)
+		push_tokens(dst, SPACE, Operator(BINOP_STRING[c.op]), SPACE)
 		emit_node(dst, c.rhs, depth + 1)
 		push_tokens(dst, SPACE, Punct(")"))
 	case ^ast.UnaryOpExpr:
