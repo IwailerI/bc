@@ -347,7 +347,7 @@ run_exec_test_args :: proc(t: ^testing.T, $N: int, judge: $F, src: string, cases
 			} else when N == 10 {
 				f := transmute(proc "c" (a1, a2, a3, a4, a5, a6, a7, a8, a9, a10: i64) -> i64)(f)
 			} else {
-				#assert(false)
+				#panic("at most 10 arguments are supported")
 			}
 
 			return f(**args)
