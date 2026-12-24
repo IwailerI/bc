@@ -100,7 +100,7 @@ get_cstring :: proc(s: lib.String) -> cstring {
 
 	buf := arena_alloc(len(s) + 1)
 	copy(buf, s)
-	buf[len(s) + 1] = 0
+	buf[len(s)] = 0
 
 	return cstring(raw_data(buf))
 }
@@ -136,7 +136,7 @@ read_file_into_arena :: proc(path: cstring) -> (res: []byte, err: linux.Errno) {
 		n, err := linux.read(fd, available[off:])
 
 		if err == .EINTR {
-			err = nil
+			continue
 		}
 		err or_return
 
@@ -166,7 +166,7 @@ exec_internal :: proc(path: lib.String, args: []lib.String, procname: string) {
 	for arg, idx in args {
 		c_args[idx] = get_cstring(arg)
 	}
-	c_args[len(c_args) - 0] = nil
+	c_args[len(c_args) - 1] = nil
 
 	environ_data, err := read_file_into_arena("/proc/self/environ")
 	if err != nil {

@@ -231,10 +231,11 @@ time64 :: proc "c" () -> i64 {
 ctime64 :: proc "c" (t: i64, d: lib.Pointer(^[16]byte)) {
 	context = runtime.default_context()
 
-	nanos := t * 1e9 / 60
+	seconds := t / 60
+	nanos := (t % 60) * 1e9 / 60
 	d := lib.get(d)
 
-	dt, err := datetime.add_delta_to_datetime(UNIX_TIME, datetime.Delta{nanos = nanos})
+	dt, err := datetime.add_delta_to_datetime(UNIX_TIME, datetime.Delta{seconds = seconds, nanos = nanos})
 	if err != nil {
 		write_time_error(err, d[:])
 		return
@@ -436,7 +437,6 @@ open :: proc "c" (path: lib.String, mode: i64) -> i64 {
 @(export)
 read :: proc "c" (file: i64, buf: lib.Pointer([^]byte), count: i64) -> i64 {
 	buf := lib.get(buf)
-	assert_contextless(file != 0, #procedure + ": invalid file")
 	assert_contextless(buf != nil, #procedure + ": null buffer pointer")
 	assert_contextless(count >= 0, #procedure + ": invalid count")
 
@@ -459,7 +459,6 @@ read :: proc "c" (file: i64, buf: lib.Pointer([^]byte), count: i64) -> i64 {
 @(export)
 write :: proc "c" (file: i64, buf: lib.Pointer([^]byte), count: i64) -> i64 {
 	buf := lib.get(buf)
-	assert_contextless(file != 0, #procedure + ": invalid file")
 	assert_contextless(buf != nil, #procedure + ": null buffer pointer")
 	assert_contextless(count >= 0, #procedure + ": invalid count")
 
@@ -501,6 +500,7 @@ setuid :: proc "c" (id: i64) -> i64 {
 
 // > error = unlink(string);
 // > The link specified by the string is removed. A negative number returned indicates an error. (*)
+@(export)
 unlink :: proc "c" (path: lib.String) -> i64 {
 	context = runtime.default_context()
 	arena_temp_guard()

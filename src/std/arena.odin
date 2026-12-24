@@ -81,7 +81,7 @@ arena_alloc_slice :: proc($T: typeid, size: int) -> []T {
 	}
 
 	assert(size > 0)
-	buf := arena_alloc(size_of(T) * size)
+	buf := arena_alloc(size_of(T) * size, align_of(T))
 
 	return ([^]T)(raw_data(buf))[:size]
 }
